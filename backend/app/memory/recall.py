@@ -67,6 +67,13 @@ def _overlap(a: str, b: str) -> float:
     return len(left & right) / max(1, len(left | right))
 
 
+def _said_in(meta: dict, conversation: str | None) -> list[str]:
+    """Which chats have stated this memory. Correcting it clears exactly these, so a fact repeated
+    in two chats clears both, and one nobody has restated leaves every other chat alone."""
+    said_in = [c for c in (meta.get("conversations") or []) if c]
+    return said_in if not conversation or conversation in said_in else [*said_in, conversation]
+
+
 class Embedder:
     """Lazy fastembed wrapper. Any failure disables meaning search, never memory."""
 
@@ -226,15 +233,18 @@ class MemoryStore:
 
     # ── writing ─────────────────────────────────────────────────────────────
     async def add(self, kind: str, text: str, about: list[str] | None = None, importance: float = 0.5,
-                  source: str = "", meta: dict | None = None, expected_cutoff: str | None = None) -> int:
+                  source: str = "", meta: dict | None = None, expected_cutoff: str | None = None,
+                  conversation: str | None = None) -> int:
         text = " ".join(text.split())[:2000]
         if not text:
             raise ValueError("A memory needs text.")
         vector = await self._embed(text)
         return await asyncio.to_thread(self._add, kind, text, sorted({a.casefold() for a in about or [] if a}),
-                                       max(0.0, min(1.0, importance)), source, meta or {}, vector, expected_cutoff)
+                                       max(0.0, min(1.0, importance)), source, meta or {}, vector,
+                                       expected_cutoff, conversation)
 
-    def _add(self, kind, text, about, importance, source, meta, vector, expected_cutoff=None) -> int:
+    def _add(self, kind, text, about, importance, source, meta, vector, expected_cutoff=None,
+             conversation=None) -> int:
         # Only memories in the same frame merge: something said in pretend play and the
         # same words said for real are two memories, each keeping its own context.
         context = meta.get("context") or "actual"
@@ -242,7 +252,7 @@ class MemoryStore:
         # sees their own and a correction or deletion by one never touches the other's.
         speaker = meta.get("speaker") or "unknown"
         with self._lock:
-            if expected_cutoff is not None and self.memory_cutoff(speaker) != expected_cutoff:
+            if expected_cutoff is not None and self.memory_cutoff(speaker, conversation) != expected_cutoff:
                 return 0
             db = self._db
             duplicate = db.execute(f"SELECT id FROM memories WHERE kind = ? AND text = ? AND superseded_by IS NULL "  # constants and ? only  # nosec B608
@@ -268,17 +278,23 @@ class MemoryStore:
                         break
             if duplicate is not None:
                 key = duplicate[0]
-                # Hearing something again reinforces it rather than storing a copy.
+                # Hearing something again reinforces it rather than storing a copy. The chat that
+                # repeated it joins the list, so correcting the fact later clears that chat too.
+                stored = json.loads(db.execute("SELECT meta FROM memories WHERE id = ?", (key,)).fetchone()[0])
+                said_in = _said_in(stored, conversation)
                 db.execute("UPDATE memories SET importance = MIN(1.0, MAX(importance, ?) + 0.05), "
                            "recall_count = recall_count + 1, last_recalled = ?, "
-                           "meta = json_set(meta, '$.confirmed_at', ?) WHERE id = ?",
-                           (importance, _now(), _now(), key))
+                           "meta = json_set(meta, '$.confirmed_at', ?" +
+                           (", '$.conversations', json(?)" if said_in else "") + ") WHERE id = ?",
+                           (importance, _now(), _now(), *([json.dumps(said_in)] if said_in else []), key))
                 db.commit()
                 return key
+            said_in = _said_in(meta, conversation)
             key = db.execute(
                 "INSERT INTO memories(kind, text, about, importance, source, created_at, meta) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (kind, text, json.dumps(about), importance, source, _now(), json.dumps(meta))).lastrowid
+                (kind, text, json.dumps(about), importance, source, _now(),
+                 json.dumps({**meta, **({"conversations": said_in} if said_in else {})}))).lastrowid
             if vector is not None and self.vectors:
                 import sqlite_vec
                 db.execute("INSERT INTO memories_vec(rowid, embedding) VALUES (?, ?)",
@@ -408,12 +424,18 @@ class MemoryStore:
         return (bool(viewer) and row["kind"] in {"fact", "preference"} and row["superseded_by"] is None
                 and json.loads(row["meta"]).get("speaker") == viewer)
 
-    def memory_cutoff(self, speaker: str | None) -> str:
-        return (self.get_state(f"memory-cutoff:{speaker}") or "") if speaker else ""
+    def memory_cutoff(self, speaker: str | None, conversation: str | None) -> str:
+        """When this chat's own history stopped counting, because this person corrected a fact they
+        had stated in it. Chats that never stated it keep their summaries and their turns."""
+        if not speaker or not conversation:
+            return ""
+        return self.get_state(f"memory-cutoff:{speaker}:{conversation}") or ""
 
     def manage_memory(self, memory_id: int, speaker: str, profile_id: str, legacy: bool,
                       replacement: str | None = None) -> bool:
-        """Retire an owned fact and invalidate older context in one transaction."""
+        """Retire an owned fact and invalidate the chats that could still repeat it, in one
+        transaction. A summary or a turn only repeats what its own chat said, so only the chats
+        that stated this fact lose their context; the rest are left whole."""
         with self._lock, self._db as db:
             row = db.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
             if row is None or not self._editable(row, speaker):
@@ -426,12 +448,23 @@ class MemoryStore:
                     VALUES (?, ?, ?, ?, 'profile', ?, json_set(?, '$.confirmed_at', ?))
                 """, (row["kind"], replacement, row["about"], row["importance"], now, row["meta"], now)).lastrowid
             db.execute("UPDATE memories SET superseded_by = ? WHERE id = ?", (replacement_id, memory_id))
-            db.execute("UPDATE memories AS m SET superseded_by = 0 WHERE superseded_by IS NULL "
-                       "AND kind IN ('episode', 'conversation')" + _WHOSE_SQL, (speaker, int(legacy)))
-            db.execute("DELETE FROM state WHERE key IN (SELECT 'chat-checkpoint:' || id "
-                       "FROM conversations WHERE profile_id = ?)", (profile_id,))
-            db.execute("INSERT OR REPLACE INTO state(key, value, updated_at) VALUES (?, ?, ?)",
-                       (f"memory-cutoff:{speaker}", now, now))
+            said_in = _said_in(json.loads(row["meta"]), None)
+            retire = ("UPDATE memories AS m SET superseded_by = 0 WHERE m.superseded_by IS NULL "
+                      "AND m.kind IN ('episode', 'conversation')")
+            if said_in:
+                # Summaries saved before chats were tagged name no chat, so they go either way.
+                marks = ",".join("?" * len(said_in))
+                db.execute(f"{retire} AND (json_extract(m.meta, '$.conversations') IS NULL OR EXISTS ("  # constants and ? only  # nosec B608
+                           f"SELECT 1 FROM json_each(m.meta, '$.conversations') WHERE value IN ({marks})))"
+                           + _WHOSE_SQL, (*said_in, speaker, int(legacy)))
+            else:
+                # The fact itself predates tagging: nothing says where it came up, so clear every chat.
+                db.execute(retire + _WHOSE_SQL, (speaker, int(legacy)))
+                said_in = [r["id"] for r in
+                           db.execute("SELECT id FROM conversations WHERE profile_id = ?", (profile_id,))]
+            db.executemany("DELETE FROM state WHERE key = ?", [(f"chat-checkpoint:{c}",) for c in said_in])
+            db.executemany("INSERT OR REPLACE INTO state(key, value, updated_at) VALUES (?, ?, ?)",
+                           [(f"memory-cutoff:{speaker}:{c}", now, now) for c in said_in])
             return True
 
     async def backfill(self, batch: int = 32) -> int:
@@ -460,9 +493,10 @@ class MemoryStore:
             _log.info("Indexed %d memories for meaning search.", done)
         return done
 
-    def _mark_superseded(self, memory_id: int, by: int, viewer=None, expected_cutoff=None) -> bool:
+    def _mark_superseded(self, memory_id: int, by: int, viewer=None, expected_cutoff=None,
+                         conversation=None) -> bool:
         with self._lock:
-            if expected_cutoff is not None and self.memory_cutoff(viewer) != expected_cutoff:
+            if expected_cutoff is not None and self.memory_cutoff(viewer, conversation) != expected_cutoff:
                 return False
             changed = self._db.execute(
                 "UPDATE memories SET superseded_by = ? WHERE id = ? AND superseded_by IS NULL",
@@ -474,7 +508,7 @@ class MemoryStore:
     async def supersede(self, text: str, by: int | None = None, kinds: list[str] | None = None,
                         exclude: set[int] | frozenset = frozenset(), about: list[str] | None = None,
                         viewer: str | None = None, legacy: bool = False,
-                        expected_cutoff: str | None = None) -> dict | None:
+                        expected_cutoff: str | None = None, conversation: str | None = None) -> dict | None:
         """Mark the memory a correction refers to as superseded. It stays stored as history
         but no longer answers questions.
 
@@ -501,24 +535,26 @@ class MemoryStore:
         best = max(candidates, key=lambda m: _overlap(m["text"], text), default=None)
         if best is None:
             return None
-        changed = await asyncio.to_thread(self._mark_superseded, best["id"], by or 0, viewer, expected_cutoff)
+        changed = await asyncio.to_thread(self._mark_superseded, best["id"], by or 0, viewer, expected_cutoff,
+                                          conversation)
         return best if changed else None
 
     async def set_keyed(self, key: str, kind: str, text: str, about: list[str] | None = None,
                         importance: float = 0.5, source: str = "", speaker: str | None = None,
-                        expected_cutoff: str | None = None) -> int:
+                        expected_cutoff: str | None = None, conversation: str | None = None) -> int:
         """Create or update the single memory identified by key (e.g. a running session summary)."""
         text = " ".join(text.split())[:2000]
         vector = await self._embed(text)
         def write() -> int:
             import sqlite_vec
             with self._lock:
-                if expected_cutoff is not None and self.memory_cutoff(speaker) != expected_cutoff:
+                if expected_cutoff is not None and self.memory_cutoff(speaker, conversation) != expected_cutoff:
                     return 0
                 db = self._db
                 row = db.execute("SELECT id FROM memories WHERE json_extract(meta, '$.key') = ?", (key,)).fetchone()
                 tags = json.dumps(sorted({a.casefold() for a in about or [] if a}))
-                meta = json.dumps({"key": key, **({"speaker": speaker} if speaker else {})})
+                meta = json.dumps({"key": key, **({"speaker": speaker} if speaker else {}),
+                                   **({"conversations": [conversation]} if conversation else {})})
                 if row:
                     memory_id = row["id"]
                     db.execute("UPDATE memories SET text = ?, about = ?, importance = ?, meta = ?, "

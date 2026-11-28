@@ -145,10 +145,13 @@ class ChatSession:
         self._routed = 0
         self._routes: dict[str, Route] = {}            # user turn id -> how the router read it
         self._correction_goals: dict[tuple[str, ...], int] = {}  # corrected lookup -> correction record
-        self._memory_cutoff = self.store.memory_cutoff(self._speaker) if self.store and self.person else ""
+        self._memory_cutoff = self._read_memory_cutoff()
+
+    def _read_memory_cutoff(self) -> str:
+        return self.store.memory_cutoff(self._speaker, self.session_id) if self.store and self.person else ""
 
     def _sync_memory_boundary(self) -> str:
-        cutoff = self.store.memory_cutoff(self._speaker) if self.store and self.person else ""
+        cutoff = self._read_memory_cutoff()
         if cutoff != self._memory_cutoff:
             self._memory_cutoff = cutoff
             self._drop_checkpoint()
@@ -737,7 +740,8 @@ class ChatSession:
             await self.store.set_keyed(f"chat-session:{self.session_id}", "episode", self._session_summary(),
                                        about=sorted({t for turn in self.turns for t in self._mentioned(turn["text"])}),
                                        importance=0.5, source="conversation", speaker=speaker,
-                                       expected_cutoff=cutoff if self.person else None)
+                                       expected_cutoff=cutoff if self.person else None,
+                                       conversation=self.session_id)
         except Exception:
             _log.exception("Could not update the conversation summary")
 
@@ -1252,7 +1256,8 @@ class ChatSession:
                                                   else "fact", text, about=tags or about,
                                                   # Who they are outranks what they had for lunch.
                                                   importance=0.9 if _CORE_FACT.search(text) else 0.7,
-                                                  source="conversation", meta=meta, expected_cutoff=expected)
+                                                  source="conversation", meta=meta, expected_cutoff=expected,
+                                                  conversation=self.session_id)
                 if not memory_id or self._sync_memory_boundary() != cutoff:
                     return
                 added.append(memory_id)
@@ -1269,7 +1274,8 @@ class ChatSession:
                     who = {"viewer": self._speaker, "legacy": self.owner} if self.person else {}
                     retired = await self.store.supersede(wrong, by=added[0] if len(added) == 1 else None,
                                                          exclude=set(added), about=self._mentioned(wrong),
-                                                         expected_cutoff=expected, **who)
+                                                         expected_cutoff=expected, conversation=self.session_id,
+                                                         **who)
                     if retired:
                         _log.info("Memory %s superseded by a correction", retired["id"])
                 except Exception:
@@ -1279,12 +1285,13 @@ class ChatSession:
         try:
             await self.store.add("conversation", f"They said: {said} | I replied: {reply}", about=about,
                                  importance=0.3, source="conversation", meta={"speaker": speaker or "unknown"},
-                                 expected_cutoff=expected)
+                                 expected_cutoff=expected, conversation=self.session_id)
             if self._sync_memory_boundary() != cutoff:
                 return
             await self.store.set_keyed(f"chat-session:{self.session_id}", "episode", self._session_summary(),
                                        about=sorted({t for turn in self.turns for t in self._mentioned(turn["text"])}),
-                                       importance=0.5, source="conversation", speaker=speaker, expected_cutoff=expected)
+                                       importance=0.5, source="conversation", speaker=speaker,
+                                       expected_cutoff=expected, conversation=self.session_id)
         except Exception:
             _log.exception("Could not save conversation")
 
