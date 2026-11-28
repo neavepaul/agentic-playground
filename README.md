@@ -129,6 +129,11 @@ Talk. Kip answers in his own voice and remembers what you tell him about yoursel
 the side panel). A lookup shows its sources under the answer, and **Activity** lists what it did.
 The **Kip** panel shows his mood, traits and how well you know each other.
 
+The **voice** button in the top bar turns on Kip's voice box: each reply played as chords, the way
+an Eridian talks, generated in the browser from the words (same words, same music; his mood sets
+key, register and pace; questions climb at the end). Click again for **Chords + English**, which
+adds the browser's own speech as a translator. Nothing is sent anywhere and no model is involved.
+
 Things to ask:
 
 - "who won the last f1 race?", "india score", "lakers score", "how did arsenal do?"

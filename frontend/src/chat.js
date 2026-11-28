@@ -236,7 +236,11 @@ export function handleChatEvent(event) {
   const owner = eventConversation(event);
   if (owner && owner !== conversation) return true; // another of your chats: shown when you open it
   const d = event.data || {};
-  if (event.type === 'chat_message') renderTurn(d.turn);
+  if (event.type === 'chat_message') {
+    renderTurn(d.turn);
+    // Live turns only (history rebuilds call renderTurn directly), so the voice box can say it.
+    if (d.turn && d.turn.role !== 'user') globalThis.window?.dispatchEvent(new CustomEvent('kip:said', { detail: d.turn }));
+  }
   else if (event.type === 'chat_thinking') {
     if (!streaming.has(d.reply_id)) {
       const row = message('kip', 'thinking');

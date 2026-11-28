@@ -292,6 +292,15 @@ body.panel-collapsed .shell { grid-template-columns: var(--chats-w) minmax(0, 1f
 .status-pill[data-state="offline"] .dot { background: var(--danger); animation: pulse 1.6s ease-in-out infinite; }
 .status-pill[data-state="pending"] .dot { animation: pulse 1.6s ease-in-out infinite; }
 
+.voice-toggle { cursor: pointer; font: inherit; font-size: 12.5px; }
+.voice-toggle:hover { background: var(--surface-2); color: var(--text); }
+.voice-toggle[data-mode="off"] svg { opacity: 0.45; }
+.voice-toggle:not([data-mode="off"]) { color: var(--text); }
+.monogram.speaking { animation: voice-pulse 0.5s ease-in-out infinite alternate; }
+@keyframes voice-pulse { to { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .monogram.speaking { animation: none; outline: 2px solid currentColor; } }
+@media (max-width: 640px) { .voice-toggle .voice-label { display: none; } }
+
 .icon-button {
   display: inline-grid; place-items: center;
   width: 36px; height: 36px; border-radius: 10px;
