@@ -8,6 +8,7 @@
  */
 
 import { speak, stopVoice } from './speech/voice.js';
+import { speakRemote, stopRemote } from './speech/remote.js';
 import { PLAIN, voiceOf } from './speech/prosody.js';
 
 const MODES = ['off', 'chords', 'translated'];
@@ -147,15 +148,25 @@ export function play(chords, moodName = 'content') {
   });
 }
 
-// Kip's own voice, built from the words in speech/. The browser's speechSynthesis used to do
-// this, but it is a different voice on every machine and often missing on a Pi.
+// Kip's real voice is made on the machine he runs on, where a speech model lives, and played
+// here. The chord synthesizer in speech/ stays as the fallback for when that is unavailable:
+// no model, no network, or a browser that has not signed in. It is a quieter Kip, not a
+// broken one. Once the backend has declined, this stops asking for the rest of the reply.
+let remoteVoice = true;
+
 function translate(text) {
   if (!text) return Promise.resolve();
-  return speak(text, currentVoice);
+  if (!remoteVoice) return speak(text, currentVoice);
+  return speakRemote(text, currentMood).catch((problem) => {
+    remoteVoice = false;
+    console.info('Kip is using the browser voice:', problem.message);
+    return speak(text, currentVoice);
+  });
 }
 
 export function stop() {
   playing?.stop();
+  stopRemote();
   stopVoice();
 }
 
