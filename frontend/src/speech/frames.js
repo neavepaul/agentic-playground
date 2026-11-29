@@ -8,42 +8,68 @@
  * A short sound therefore never holds still at all, which is exactly right for unstressed
  * vowels, and a long stressed one sits on its target for most of its length.
  *
+ * Consonants carry the shape of the vowel around them, which is how anyone can tell a b from
+ * a d when the closure itself is silence. How fast the vowel then arrives depends on where in
+ * the mouth the consonant was: see reach in phonemes.js.
+ *
  * Pure and browser-free; tested in tests/klatt.test.js.
  */
-import { DEFAULT_BANDWIDTHS, excitation, read, targetOf } from './phonemes.js';
+import {
+  BURST_MS, DEFAULT_BANDWIDTHS, PHONES, R_FORMANT3, R_LEAD_MS, SCHWA,
+  excitation, read, targetOf,
+} from './phonemes.js';
 
 export const FRAME_MS = 5;
 
 const NASAL_BANDWIDTHS = [100, 120, 200];
 const SILENCE = { voice: 0, noise: 0 };
+const ASPIRATION_BAND = [1200, 2500];
+const CENTRALISE = 0.3;   // how far an unstressed vowel drifts towards schwa
 
 function segmentsOf(symbols) {
+  const sounds = symbols.map(read);
   const segments = [];
-  for (const symbol of symbols) {
-    const { name, stress, phone } = read(symbol);
+  for (const [i, { name, stress, phone }] of sounds.entries()) {
+    const next = sounds[i + 1];
+    const base = { phone, name, stress };
     if (phone.type === 'stop') {
-      // A stop is a silence with a noise burst on the end; the silence is the sound.
-      segments.push({ phone, name, stress, kind: 'closure', ms: phone.dur * 0.6 });
-      segments.push({ phone, name, stress, kind: 'burst', ms: phone.dur * 0.4 });
+      segments.push({ ...base, kind: 'closure', ms: phone.dur });
+      // A stop straight before another stop is never released: "act" has one burst, not two.
+      if (next && next.phone.type === 'stop') continue;
+      segments.push({ ...base, kind: 'burst', ms: BURST_MS });
+      if (phone.affricate) {
+        const hiss = PHONES[phone.affricate];
+        segments.push({ phone: hiss, name: phone.affricate, stress, kind: 'steady', ms: hiss.dur * 0.6 });
+      } else {
+        // The breath that keeps going after the release. Long for p, t, k; barely there for b, d, g.
+        segments.push({ ...base, kind: 'aspiration', ms: phone.vot });
+      }
     } else if (phone.to) {
       // A diphthong is two anchors, so the glide between them falls out of the interpolation.
-      segments.push({ phone, name, stress, kind: 'steady', ms: phone.dur * 0.5 });
-      segments.push({ phone, name, stress, kind: 'glide', ms: phone.dur * 0.5 });
+      segments.push({ ...base, kind: 'steady', ms: phone.dur * 0.5 });
+      segments.push({ ...base, kind: 'glide', ms: phone.dur * 0.5 });
     } else {
-      segments.push({ phone, name, stress, kind: 'steady', ms: phone.dur });
+      segments.push({ ...base, kind: 'steady', ms: phone.dur });
     }
   }
   return segments;
 }
 
-function shapeOf(segment) {
-  const { phone, kind } = segment;
-  if (phone.type === 'vowel' || phone.type === 'nasal') return kind === 'glide' ? phone.to : phone.f;
-  return null;  // stops and fricatives take their shape from whatever is next to them
+const isShaped = (segment) => segment.phone.type === 'vowel' || segment.phone.type === 'nasal';
+
+function shapeOf(segment, next) {
+  const { phone, kind, stress } = segment;
+  if (!isShaped(segment)) return null;   // consonants take their shape from what is beside them
+  if (kind === 'glide') return phone.to;
+  // A dark L, at the end of a syllable, is made further back in the mouth than a light one.
+  let target = phone.coda && !(next && isShaped(next)) ? phone.coda : phone.f;
+  if (stress === 0) target = target.map((hz, k) => hz + (SCHWA[k] - hz) * CENTRALISE);
+  return target;
 }
 
 function stretch(segment, index, total, pace) {
   let ms = segment.ms;
+  if (segment.kind === 'burst' || segment.kind === 'aspiration') return ms / pace;
   if (segment.stress === 1) ms *= 1.25;
   else if (segment.stress === 0) ms *= 0.7;
   if (index >= total - 2) ms *= 1.35;   // the last sound of a phrase is drawn out
@@ -58,11 +84,17 @@ function interpolate(anchors, count, pick) {
   for (let i = 0; i < count; i += 1) {
     let next = anchors.findIndex((anchor) => anchor.at >= i);
     if (next < 0) next = anchors.length - 1;
-    const previous = Math.max(0, next - 1);
-    const from = anchors[previous];
+    const from = anchors[Math.max(0, next - 1)];
     const to = anchors[next];
     const span = to.at - from.at;
-    out[i] = span <= 0 ? pick(to) : blend(pick(from), pick(to), ease((i - from.at) / span));
+    if (span <= 0) {
+      out[i] = pick(to);
+      continue;
+    }
+    // reach makes the move finish early and then hold, which is what a vowel does on leaving
+    // a consonant: it arrives fast, and sooner after an alveolar than after a velar.
+    const over = to.reach ? Math.min(span, to.reach) : span;
+    out[i] = blend(pick(from), pick(to), ease((i - from.at) / over));
   }
   return out;
 }
@@ -86,6 +118,20 @@ function smooth(values, width) {
   });
 }
 
+function levelOf(segment) {
+  const { phone, kind } = segment;
+  if (kind === 'closure') {
+    return phone.voiced ? { voice: 0.2, noise: 0, band: null } : { ...SILENCE, band: null };
+  }
+  if (kind === 'burst') {
+    return { voice: phone.voiced ? 0.3 : 0, noise: 0.7, band: phone.burst };
+  }
+  if (kind === 'aspiration') {
+    return { voice: 0, noise: 0.35, band: ASPIRATION_BAND };
+  }
+  return { ...excitation(phone), band: phone.noise || null };
+}
+
 /**
  * A list of ARPAbet symbols to one frame every FRAME_MS, each holding the formants,
  * bandwidths, excitation and pitch the synthesizer should use for those five milliseconds.
@@ -95,7 +141,7 @@ export function track(symbols, options = {}) {
   const segments = segmentsOf(symbols);
   if (segments.length === 0) return [];
 
-  const shapes = segments.map(shapeOf);
+  const shapes = segments.map((segment, i) => shapeOf(segment, segments[i + 1]));
   segments.forEach((segment, i) => {
     if (shapes[i]) {
       segment.target = shapes[i];
@@ -103,8 +149,21 @@ export function track(symbols, options = {}) {
     }
     const after = shapes.slice(i + 1).find(Boolean);
     const before = shapes.slice(0, i).reverse().find(Boolean);
-    segment.target = targetOf(segment.phone, after || before);
+    const neighbour = after || before || SCHWA;
+    // Aspiration is simply the coming vowel, whispered, so it already has that vowel's shape.
+    segment.target = segment.kind === 'aspiration' ? neighbour : targetOf(segment.phone, neighbour);
   });
+
+  // A consonant hands its reach to whatever vowel comes out of it.
+  let pending = 0;
+  for (const segment of segments) {
+    if (isShaped(segment)) {
+      segment.reach = pending;
+      pending = 0;
+    } else if (segment.phone.reach) {
+      pending = segment.phone.reach;
+    }
+  }
 
   let at = 0;
   for (const [i, segment] of segments.entries()) {
@@ -115,13 +174,34 @@ export function track(symbols, options = {}) {
   }
   const count = at;
 
-  const anchors = segments.map((segment) => ({
-    at: segment.middle,
-    f: segment.target,
-    bw: segment.phone.type === 'nasal' ? NASAL_BANDWIDTHS : DEFAULT_BANDWIDTHS,
-    zero: segment.phone.zero || 0,
-    nasal: segment.phone.type === 'nasal' ? 1 : 0,
-  }));
+  // Aspiration gets no anchor of its own. The formants are mid-glide from the consonant's
+  // locus to the vowel all the way through it, which is where most of the cue to which
+  // consonant it was actually lives; pinning it to either end would flatten that out.
+  const anchors = [];
+  for (const segment of segments) {
+    if (segment.kind === 'aspiration') continue;
+    segment.anchor = {
+      at: segment.middle,
+      f: segment.target,
+      bw: segment.phone.type === 'nasal' ? NASAL_BANDWIDTHS : DEFAULT_BANDWIDTHS,
+      zero: segment.phone.zero || 0,
+      nasal: segment.phone.type === 'nasal' ? 1 : 0,
+      reach: segment.reach ? Math.max(1, Math.round(segment.reach / frameMs)) : 0,
+    };
+    anchors.push(segment.anchor);
+  }
+
+  // The third formant dives for an R, and starts diving well before the R itself arrives.
+  const lead = Math.max(1, Math.round(R_LEAD_MS / frameMs));
+  for (const segment of segments) {
+    if (segment.name !== 'R' || !segment.anchor) continue;
+    const here = anchors.indexOf(segment.anchor);
+    if (here < 1) continue;
+    const before = anchors[here - 1];
+    if (segment.anchor.at - before.at > lead) continue;
+    before.f = [before.f[0], before.f[1], before.f[2] + (R_FORMANT3 - before.f[2]) * 0.5];
+  }
+
   const formants = interpolate(anchors, count, (anchor) => anchor.f);
   const bandwidths = interpolate(anchors, count, (anchor) => anchor.bw);
   const zeros = interpolate(anchors, count, (anchor) => anchor.zero || 1000);
@@ -131,20 +211,11 @@ export function track(symbols, options = {}) {
   const hiss = new Array(count).fill(0);
   const bands = new Array(count).fill(null);
   for (const segment of segments) {
-    const { phone, kind } = segment;
-    let level = excitation(phone);
-    let band = phone.noise || null;
-    if (kind === 'closure') {
-      level = phone.voiced ? { voice: 0.2, noise: 0 } : SILENCE;   // a voice bar, or nothing
-      band = null;
-    } else if (kind === 'burst') {
-      level = { voice: phone.voiced ? 0.3 : 0, noise: phone.affricate ? 0.9 : 0.6 };
-      band = phone.burst;
-    }
+    const level = levelOf(segment);
     for (let i = segment.start; i < segment.start + segment.frames; i += 1) {
       voice[i] = level.voice;
       hiss[i] = level.noise;
-      bands[i] = band;
+      bands[i] = level.band;
     }
   }
 
@@ -152,9 +223,8 @@ export function track(symbols, options = {}) {
   const lift = Math.max(1, Math.round(300 / frameMs));
   const pitch = new Array(count);
   for (let i = 0; i < count; i += 1) {
-    const through = count <= 1 ? 0 : i / (count - 1);
-    let hz = f0 * 2 ** (-0.06 * (through * count * frameMs) / 1000);
-    if (question && i > count - lift) hz *= 2 ** ((6 / 12) * ease((i - (count - lift)) / lift));
+    let hz = f0 * 2 ** ((-0.06 * i * frameMs) / 1000);
+    if (question && i > count - lift) hz *= 2 ** (0.5 * ease((i - (count - lift)) / lift));
     pitch[i] = hz;
   }
 
@@ -169,7 +239,7 @@ export function track(symbols, options = {}) {
       f0: pitch[i],
       av: smoothVoice[i],
       af: smoothHiss[i],
-      noise: lastBand || [1500, 2000],
+      noise: lastBand || ASPIRATION_BAND,
       zero: zeros[i],
       nasal: nasality[i],
     };

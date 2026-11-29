@@ -38,7 +38,8 @@ export const PHONES = {
   OW: { type: 'vowel', f: [570, 840, 2410], to: [300, 870, 2240], dur: 170 },
 
   // Approximants are vowels that never quite settle, so they are shaped the same way.
-  L: { type: 'vowel', f: [380, 880, 2800], dur: 70 },
+  // An L before a vowel is light; after one it is dark, with the tongue further back.
+  L: { type: 'vowel', f: [380, 1200, 2800], coda: [380, 880, 2600], dur: 70 },
   R: { type: 'vowel', f: [490, 1350, 1690], dur: 80 },
   W: { type: 'vowel', f: [290, 610, 2150], dur: 60 },
   Y: { type: 'vowel', f: [280, 2250, 2900], dur: 60 },
@@ -49,26 +50,40 @@ export const PHONES = {
   NG: { type: 'nasal', f: [250, 2300, 3000], zero: 3000, dur: 80 },
 
   // noise: [centre, bandwidth]. amp sets how loud the hiss is; f and v are famously quiet.
-  F: { type: 'fricative', noise: [1400, 2000], amp: 0.3, dur: 110 },
-  V: { type: 'fricative', noise: [1400, 2000], amp: 0.25, voiced: true, dur: 80 },
-  TH: { type: 'fricative', noise: [1800, 2500], amp: 0.25, dur: 110 },
-  DH: { type: 'fricative', noise: [1800, 2500], amp: 0.2, voiced: true, dur: 70 },
-  S: { type: 'fricative', noise: [5500, 1000], amp: 1, dur: 120 },
-  Z: { type: 'fricative', noise: [5500, 1000], amp: 0.7, voiced: true, dur: 90 },
-  SH: { type: 'fricative', noise: [2600, 1400], amp: 1, dur: 130 },
-  ZH: { type: 'fricative', noise: [2600, 1400], amp: 0.7, voiced: true, dur: 90 },
-  HH: { type: 'fricative', noise: [1000, 2000], amp: 0.2, aspirate: true, dur: 70 },
+  // reach: how long the next vowel takes to arrive at its own shape, in ms. See LOCUS below.
+  F: { type: 'fricative', noise: [1400, 2000], amp: 0.3, reach: 45, dur: 110 },
+  V: { type: 'fricative', noise: [1400, 2000], amp: 0.25, voiced: true, reach: 45, dur: 80 },
+  TH: { type: 'fricative', noise: [1800, 2500], amp: 0.25, reach: 35, dur: 110 },
+  DH: { type: 'fricative', noise: [1800, 2500], amp: 0.2, voiced: true, reach: 35, dur: 70 },
+  S: { type: 'fricative', noise: [5500, 1000], amp: 1, reach: 35, dur: 120 },
+  Z: { type: 'fricative', noise: [5500, 1000], amp: 0.7, voiced: true, reach: 35, dur: 90 },
+  SH: { type: 'fricative', noise: [2600, 1400], amp: 1, reach: 40, dur: 130 },
+  ZH: { type: 'fricative', noise: [2600, 1400], amp: 0.7, voiced: true, reach: 40, dur: 90 },
+  HH: { type: 'fricative', noise: [1000, 2000], amp: 0.2, aspirate: true, reach: 30, dur: 70 },
 
-  // locus is where F2 points during the closure: it is the only cue to where the mouth shut.
-  P: { type: 'stop', locus: 750, burst: [1000, 1500], dur: 80 },
-  B: { type: 'stop', locus: 750, burst: [1000, 1500], voiced: true, dur: 65 },
-  T: { type: 'stop', locus: 1750, burst: [4000, 2000], dur: 80 },
-  D: { type: 'stop', locus: 1750, burst: [4000, 2000], voiced: true, dur: 65 },
-  K: { type: 'stop', locus: 2200, burst: [2500, 2000], dur: 85 },
-  G: { type: 'stop', locus: 2200, burst: [2500, 2000], voiced: true, dur: 70 },
-  CH: { type: 'stop', locus: 1750, burst: [2600, 1400], affricate: 'SH', dur: 130 },
-  JH: { type: 'stop', locus: 1750, burst: [2600, 1400], affricate: 'ZH', voiced: true, dur: 110 },
+  // locus is where F2 points during the closure: the only cue to where the mouth shut, since
+  // the closure itself is silence. vot is how long the breath keeps hissing after the release,
+  // which is most of what separates a p from a b even when both are whispered.
+  P: { type: 'stop', locus: 750, burst: [1000, 1500], vot: 55, reach: 45, dur: 70 },
+  B: { type: 'stop', locus: 750, burst: [1000, 1500], vot: 10, voiced: true, reach: 45, dur: 60 },
+  T: { type: 'stop', locus: 1750, burst: [4000, 2000], vot: 55, reach: 35, dur: 70 },
+  D: { type: 'stop', locus: 1750, burst: [4000, 2000], vot: 10, voiced: true, reach: 35, dur: 60 },
+  K: { type: 'stop', locus: 2200, burst: [2500, 2000], vot: 65, reach: 60, dur: 75 },
+  G: { type: 'stop', locus: 2200, burst: [2500, 2000], vot: 12, voiced: true, reach: 60, dur: 65 },
+  // An affricate is a stop that opens into a fricative rather than straight into the vowel.
+  CH: { type: 'stop', locus: 1750, burst: [2600, 1400], affricate: 'SH', reach: 40, dur: 70 },
+  JH: { type: 'stop', locus: 1750, burst: [2600, 1400], affricate: 'ZH', voiced: true, reach: 40, dur: 60 },
 };
+
+/** How long the burst itself lasts, before any aspiration. */
+export const BURST_MS = 12;
+
+/** Where an unstressed vowel drifts to when it is hurried: nowhere in particular. */
+export const SCHWA = [500, 1500, 2500];
+
+/** How far the third formant drops for an R, and how early it starts falling. */
+export const R_FORMANT3 = 1690;
+export const R_LEAD_MS = 80;
 
 const NEUTRAL = { type: 'vowel', f: [500, 1500, 2500], dur: 70 };
 
