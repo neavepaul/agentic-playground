@@ -38,11 +38,13 @@ NOT_SHARED = ("That's {holder} Groww portfolio, and they haven't shared it with 
 
 
 class CapabilityTools:
-    def __init__(self, bus: EventBus, enabled: bool = True, hosted=None, cricket_key=None, football_key=None, groww=(None, None)):
+    def __init__(self, bus: EventBus, enabled: bool = True, hosted=None, cricket_key=None, football_key=None,
+                 groww=(None, None), omdb_key=None):
         self.bus, self.enabled = bus, enabled
         # Groq, whose built-in browser search can look a question up and answer it in one call.
         self.hosted = hosted
         self.cricket_key = cricket_key.get_secret_value().strip() if cricket_key else ""
+        self.omdb_key = omdb_key.get_secret_value().strip() if omdb_key else ""
         self.football_key = football_key.get_secret_value().strip() if football_key else ""
         self.groww = tuple(part.get_secret_value().strip() if part else "" for part in groww)
 
@@ -99,6 +101,7 @@ class CapabilityTools:
         portfolio (the person may not see the owner's holdings), never Groww."""
         from . import feeds
         return feeds.source_for(question, cricket_key=self.cricket_key, football_key=self.football_key,
+                                omdb_key=self.omdb_key,
                                 groww=self.groww if portfolio else ("", ""))
 
     async def feed_answer(self, query: str, question: dict, context) -> tuple[dict | None, str]:
@@ -121,7 +124,8 @@ class CapabilityTools:
             return {**result, "evidence_id": event["id"]}, found.answer
         try:
             found = await feeds.answer(question, clock.now(), cricket_key=self.cricket_key,
-                                       football_key=self.football_key, groww=self.groww)
+                                       football_key=self.football_key, groww=self.groww,
+                                       omdb_key=self.omdb_key)
         except feeds.FEED_ERRORS as exc:
             logging.getLogger("agentic_friend.capabilities").info("results feed not used: %s", type(exc).__name__)
             return None, ""

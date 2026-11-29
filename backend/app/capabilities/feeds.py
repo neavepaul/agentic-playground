@@ -40,7 +40,8 @@ FOOTBALL = "https://api.football-data.org/v4/matches"
 ESPN_SPORTS = "https://site.api.espn.com/apis/site/v2/sports"
 FEEDS = {"f1": "jolpica", "cricket": "cricketdata, then espn", "weather": "open-meteo",
          "finance": "groww, coingecko, yahoo, frankfurter", "news": "google-news",
-         "football": "football-data, then espn", "basketball": "espn", "books": "open-library"}
+         "football": "football-data, then espn", "basketball": "espn", "books": "open-library",
+         "entertainment": "omdb"}
 
 
 # What a feed that is down, changed shape or sent something else (an HTML bot check, JSON null, a cut-off
@@ -95,17 +96,17 @@ async def fetch(url: str, headers: dict | None = None) -> dict | str:
 _REFRESH = ContextVar("refresh_feed", default=False)
 
 
-async def answer(question: dict, now: datetime, get=None, cricket_key: str = "",
+async def answer(question: dict, now: datetime, get=None, cricket_key: str = "", omdb_key: str = "",
                  football_key: str = "", groww: tuple[str, str] = ("", "")) -> FeedAnswer | None:
     """question: the router's reading (domain, entities, focus, time, place) and their words (said)."""
     token = _REFRESH.set(bool(question.get("refresh")))
     try:
-        return await _answer(question, now, get, cricket_key, football_key, groww)
+        return await _answer(question, now, get, cricket_key, football_key, groww, omdb_key)
     finally:
         _REFRESH.reset(token)
 
 
-async def _answer(question, now, get, cricket_key, football_key, groww):
+async def _answer(question, now, get, cricket_key, football_key, groww, omdb_key=""):
     get = get or fetch
     if question.get("domain") == "f1":
         return await _f1(question, now, get)
@@ -123,7 +124,72 @@ async def _answer(question, now, get, cricket_key, football_key, groww):
         return await _basketball(question, now, get)
     if question.get("domain") == "books":
         return await _books(question, get)
+    if question.get("domain") == "entertainment":
+        return await _films(question, get, omdb_key)
     return None
+
+
+# ── films and television ────────────────────────────────────────────────────────
+OMDB = "https://www.omdbapi.com/"
+# A rating moves, but slowly: an hour is plenty, and it keeps a day of questions about the
+# same film inside a free plan's thousand requests.
+FILM_SECONDS = 3_600
+# Nobody types the apostrophe in "what's", and the first version of this needed one: asked the
+# very question that prompted all of it, it handed OMDb the title "whats the".
+# Two steps rather than one: the question may open with an asking phrase, or with "rating of"
+# on its own, or with both. One pattern trying to cover every order got the common cases wrong.
+_FILM_ASK = re.compile(r"^\s*(?:whats|what's|what is|what was|hows|how good (?:is|was)|how (?:is|was)|"
+                       r"is|when (?:was|did)|who (?:directed|starred in)|tell me about)\b\s*", re.I)
+_FILM_OF = re.compile(r"^\s*(?:the\s+)?(?:imdb\s+)?(?:rating|score)\s*(?:of|for)?\s*", re.I)
+_FILM_TAIL = re.compile(r"\b(?:rated|rating|on imdb|on rotten tomatoes|any good|worth watching|"
+                        r"released?|come out|film|movie)\b.*$", re.I)
+
+
+_COMPANION = re.compile(r"\b(?:making of|behind the scenes|a look (?:back )?at|featurette)\b", re.I)
+
+
+def _film_title(said: str) -> str:
+    """The title out of the question, by taking the asking words off both ends."""
+    title = _FILM_OF.sub("", _FILM_ASK.sub("", (said or "").replace("’", "'"))).strip(" ?.!,")
+    title = _FILM_TAIL.sub("", title).strip(" ?.!,'\"")
+    return " ".join(title.split())[:120]
+
+
+async def _films(q: dict, get, key: str) -> FeedAnswer | None:
+    """A film's IMDb rating and year from OMDb, which is the only free way to get the real one.
+
+    This is the question that started it: asked for a rating, Kip described running a search he
+    had not run and then gave a number from the model's memory. OMDb answers it in one request,
+    and unlike a recited number it comes with somewhere it came from.
+    """
+    title = _film_title(q.get("said", ""))
+    if not key or len(title) < 2:
+        return None
+    url = f"{OMDB}?apikey={quote(key)}&t={quote(title)}&type=movie"
+    # The key travels in the query string, as OMDb requires, so this request must not be
+    # followed anywhere else: fetch refuses redirects whenever headers are passed, and here the
+    # safer thing is that OMDb does not redirect at all.
+    film = await _cached(url, get, FILM_SECONDS)
+    if not isinstance(film, dict) or film.get("Response") != "True":
+        return None
+    name, year = film.get("Title") or title, film.get("Year") or ""
+    # Asked about "fast and furious 7", OMDb offers "The Making of 'Fast and Furious 7'". A
+    # companion piece is never what somebody meant by the film's name, and answering with its
+    # rating would be wrong in the quiet, plausible way this feed exists to stop.
+    if _COMPANION.search(name) and not _COMPANION.search(title):
+        return None
+    rating, votes = film.get("imdbRating"), film.get("imdbVotes")
+    said = f"{name}{f' ({year})' if year else ''}"
+    if rating and rating != "N/A":
+        said += f" is rated {rating} out of 10 on IMDb"
+        if votes and votes != "N/A":
+            said += f", from {votes} votes"
+    elif film.get("Released") and film["Released"] != "N/A":
+        said += f" was released on {film['Released']}"
+    else:
+        return None
+    link = f"https://www.imdb.com/title/{film['imdbID']}/" if film.get("imdbID") else "https://www.omdbapi.com/"
+    return FeedAnswer(said + ".", link, f"IMDb via OMDb: {name}", "omdb")
 
 
 # ── books ───────────────────────────────────────────────────────────────────────
@@ -765,7 +831,8 @@ _MARKET_SOURCES = {"portfolio": "Groww", "coin": "CoinGecko", "index": "Yahoo Fi
                    "currency": "Frankfurter"}
 
 
-def source_for(q: dict, cricket_key: str = "", football_key: str = "", groww: tuple[str, str] = ("", "")) -> str | None:
+def source_for(q: dict, cricket_key: str = "", football_key: str = "", groww: tuple[str, str] = ("", ""),
+               omdb_key: str = "") -> str | None:
     """The feed Kip is about to ask, by name, for "Let me check Jolpica for that"; None when no feed
     will try (the web lookup answers instead)."""
     domain = q.get("domain")
@@ -784,10 +851,15 @@ def source_for(q: dict, cricket_key: str = "", football_key: str = "", groww: tu
         return None  # basketball: a named team or the whole league's games are both answered
     if domain == "weather" and _weather_days(q) is None or domain == "news" and not _news_question(q):
         return None
+    # Without a key OMDb cannot be asked, so there is no "let me check IMDb" before a web lookup.
+    if domain == "entertainment" and not omdb_key:
+        return None
+    if domain == "books" and len(_book_title(q.get("said", ""))) < 3:
+        return None
     football = "football-data.org" if football_key and not (league and league[1] is None) else "ESPN"
     return {"f1": "Jolpica", "cricket": "CricketData" if cricket_key else "ESPN",
-            "football": football, "basketball": "ESPN",
-            "weather": "Open-Meteo", "news": "Google News"}.get(domain)
+            "football": football, "basketball": "ESPN", "books": "Open Library",
+            "entertainment": "IMDb", "weather": "Open-Meteo", "news": "Google News"}.get(domain)
 
 
 def is_portfolio(q: dict) -> bool:

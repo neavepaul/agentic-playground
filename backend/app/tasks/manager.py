@@ -103,6 +103,7 @@ class TaskManager:
         self.coordinator = Coordinator(client, hosted=hosted, hosted_calls=settings.groq_plan_calls)
         self.capabilities = CapabilityTools(bus, enabled=settings.digital_tools_enabled, hosted=hosted,
                                             cricket_key=settings.cricketdata_api_key,
+                                            omdb_key=settings.omdb_api_key,
                                             football_key=settings.footballdata_api_key,
                                             groww=(settings.groww_api_key, settings.groww_api_secret))
         self.explorer = Explorer(client, persona=persona, hosted=hosted, hosted_calls=settings.groq_research_calls)

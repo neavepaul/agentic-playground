@@ -1,7 +1,7 @@
-"""Books come from Open Library, not from the model's memory of them."""
+"""Books and films come from Open Library and OMDb, not from the model's memory of them."""
 import pytest
 
-from app.capabilities.feeds import _book_title, _books, _closest
+from app.capabilities.feeds import _book_title, _books, _closest, _film_title, _films, source_for
 
 
 @pytest.mark.parametrize("said, title", [
@@ -62,3 +62,62 @@ async def test_a_search_that_finds_nothing_lets_the_web_lookup_take_over():
     async def empty(url, headers=None):
         return {"docs": []}
     assert await _books({"said": "when was zzzqqq published"}, empty) is None
+
+
+# ── films ───────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("said, title", [
+    # The question that started all of this. The first pattern needed the apostrophe in
+    # "what's" and handed OMDb the title "whats the".
+    ("whats the rating of how to train your dragon 2 on imdb", "how to train your dragon 2"),
+    ("what's the rating of how to train your dragon 2 on imdb", "how to train your dragon 2"),
+    ("imdb rating for dune part two", "dune part two"),
+    ("rating of inception", "inception"),
+    ("what is the rating of oppenheimer", "oppenheimer"),
+    ("when was fast and furious 7 released", "fast and furious 7"),
+    ("interstellar", "interstellar"),
+])
+def test_the_film_title_survives_however_the_question_is_put(said, title):
+    assert _film_title(said) == title
+
+
+@pytest.mark.asyncio
+async def test_a_rating_comes_back_with_somewhere_it_came_from():
+    async def pretend(url, headers=None):
+        assert "omdbapi.com" in url and "apikey=" in url
+        return {"Response": "True", "Title": "How to Train Your Dragon 2", "Year": "2014",
+                "imdbRating": "7.8", "imdbVotes": "357,000", "imdbID": "tt1646971"}
+    answer = await _films({"said": "whats the rating of how to train your dragon 2 on imdb"}, pretend, "k")
+    assert "rated 7.8 out of 10 on IMDb" in answer.answer and "357,000 votes" in answer.answer
+    assert answer.url == "https://www.imdb.com/title/tt1646971/" and answer.provider == "omdb"
+
+
+@pytest.mark.asyncio
+async def test_without_a_key_the_web_lookup_answers_instead():
+    async def never(url, headers=None):
+        raise AssertionError("OMDb must not be called without a key")
+    assert await _films({"said": "rating of inception"}, never, "") is None
+    assert source_for({"domain": "entertainment", "said": "rating of inception"}, omdb_key="") is None
+    assert source_for({"domain": "entertainment", "said": "rating of inception"}, omdb_key="k") == "IMDb"
+
+
+@pytest.mark.asyncio
+async def test_a_film_omdb_does_not_know_is_not_invented():
+    async def missing(url, headers=None):
+        return {"Response": "False", "Error": "Movie not found!"}
+    assert await _films({"said": "rating of zzzqqq"}, missing, "k") is None
+
+
+@pytest.mark.asyncio
+async def test_a_companion_piece_is_not_the_film_they_meant():
+    """Asked about "fast and furious 7", OMDb offers "The Making of 'Fast and Furious 7'".
+    Its rating is a real number about the wrong thing, which is the quiet kind of wrong."""
+    async def making_of(url, headers=None):
+        return {"Response": "True", "Title": "The Making of 'Fast and Furious 7'", "Year": "2015",
+                "imdbRating": "7.4", "imdbVotes": "41", "imdbID": "tt4targ"}
+    assert await _films({"said": "when was the fast and furious 7 movie released"}, making_of, "k") is None
+
+    async def the_film(url, headers=None):
+        return {"Response": "True", "Title": "Furious 7", "Year": "2015", "imdbRating": "7.1",
+                "imdbVotes": "445,662", "imdbID": "tt2820852"}
+    answer = await _films({"said": "rating of furious 7"}, the_film, "k")
+    assert "Furious 7 (2015) is rated 7.1" in answer.answer

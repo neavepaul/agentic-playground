@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr | None = None
     # CricketData.org (CricAPI): cricket results, live scores and fixtures for a week or more either
     # side, 100 requests a day free. Unset: ESPN's scoreboard (no key, unofficial, a few days) only.
+    # OMDb: the only legitimate route to an IMDb rating, 1,000 requests a day free. Unset, a
+    # film question falls to the web lookup, which is where it went before this existed.
+    omdb_api_key: SecretStr | None = None
     cricketdata_api_key: SecretStr | None = None
     # football-data.org: ten days of matches across the competitions the key covers, 10 requests a minute
     # free. Unset: ESPN's league scoreboards (this round only) answer football.
