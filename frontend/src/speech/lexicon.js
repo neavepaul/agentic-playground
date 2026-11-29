@@ -51,6 +51,7 @@ export const LEXICON = {
   rather: 'R AE1 DH ER0', tomato: 'T AH0 M AA1 T OW0', potato: 'P AH0 T EY1 T OW0',
   data: 'D EY1 T AH0', radio: 'R EY1 D IY0 OW0', video: 'V IH1 D IY0 OW0',
   piano: 'P IY0 AE1 N OW0', zero: 'Z IH1 R OW0', hero: 'HH IH1 R OW0', photo: 'F OW1 T OW0',
+  area: 'EH1 R IY0 AH0', korea: 'K AO0 R IY1 AH0',
   that: 'DH AE1 T', this: 'DH IH1 S', these: 'DH IY1 Z', those: 'DH OW1 Z',
   them: 'DH EH1 M', then: 'DH EH1 N', than: 'DH AE1 N', thus: 'DH AH1 S',
   with: 'W IH1 DH', within: 'W IH0 DH IH1 N', us: 'AH1 S', yes: 'Y EH1 S',

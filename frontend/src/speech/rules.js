@@ -40,7 +40,9 @@ export const RULES = {
   E: [
     ['#:', 'E', ' ', ''], [' :', 'E', ' ', 'IY'], ['#', 'ED', ' ', 'D'],
     ['', 'EV', 'ER', 'EH V'], ['', 'EE', '', 'IY'], ['', 'EARN', '', 'ER N'],
-    [' ', 'EAR', '^', 'ER'], ['', 'EAD', '', 'EH D'], ['#:', 'EA', ' ', 'IY AH'],
+    [' ', 'EAR', '^', 'ER'], ['', 'EAD', '', 'EH D'],
+    // A word-final EA is one sound, as in sea and Chelsea. The handful that are two, area
+    // and idea, are listed in the lexicon: as a rule it put a spare vowel on every name.
     ['', 'EA', 'SU', 'EH'], ['', 'EA', '', 'IY'], ['', 'EIGH', '', 'EY'],
     ['', 'EI', '', 'IY'], [' ', 'EYE', '', 'AY'], ['', 'EY', '', 'IY'],
     ['', 'EU', '', 'Y UW'], ['', 'EW', '', 'Y UW'], ['', 'ER', ' ', 'ER'],

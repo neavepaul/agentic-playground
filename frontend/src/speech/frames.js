@@ -107,17 +107,26 @@ function blend(from, to, t) {
   return from + (to - from) * t;
 }
 
-// Amplitudes switch between sounds rather than glide, so they are smoothed to avoid clicks.
-function smooth(values, width) {
-  return values.map((_, i) => {
+/**
+ * Amplitudes switch between sounds rather than glide, so they are smoothed to avoid clicks.
+ *
+ * Except at a stop release. A burst is a transient, not a glide: it is twelve milliseconds
+ * long, and smoothing it over five on each side halves its height and smears it across
+ * twenty-two, which is most of what makes a t stop sounding like a t. So transient frames
+ * keep their own value and are also left out of their neighbours' averages, which keeps the
+ * silence before a release properly silent instead of ramping up into it.
+ */
+function smooth(values, width, transient) {
+  return values.map((value, i) => {
+    if (transient[i]) return value;
     let sum = 0;
     let seen = 0;
     for (let k = i - width; k <= i + width; k += 1) {
-      if (k < 0 || k >= values.length) continue;
+      if (k < 0 || k >= values.length || transient[k]) continue;
       sum += values[k];
       seen += 1;
     }
-    return sum / seen;
+    return seen ? sum / seen : value;
   });
 }
 
@@ -179,6 +188,13 @@ export function track(symbols, options = {}) {
   }
   const count = at;
 
+  // Which frames are a stop release, and so must keep their edges. See smooth().
+  const transient = new Array(count).fill(false);
+  for (const segment of segments) {
+    if (segment.kind !== 'burst') continue;
+    for (let i = segment.start; i < segment.start + segment.frames; i += 1) transient[i] = true;
+  }
+
   // Aspiration gets no anchor of its own. The formants are mid-glide from the consonant's
   // locus to the vowel all the way through it, which is where most of the cue to which
   // consonant it was actually lives; pinning it to either end would flatten that out.
@@ -210,7 +226,7 @@ export function track(symbols, options = {}) {
   const formants = interpolate(anchors, count, (anchor) => anchor.f);
   const bandwidths = interpolate(anchors, count, (anchor) => anchor.bw);
   const zeros = interpolate(anchors, count, (anchor) => anchor.zero || 1000);
-  const nasality = smooth(interpolate(anchors, count, (anchor) => anchor.nasal), 1);
+  const nasality = smooth(interpolate(anchors, count, (anchor) => anchor.nasal), 1, transient);
 
   const voice = new Array(count).fill(0);
   const hiss = new Array(count).fill(0);
@@ -251,8 +267,8 @@ export function track(symbols, options = {}) {
     }
   }
 
-  const smoothVoice = smooth(voice, 1);
-  const smoothHiss = smooth(hiss, 1);
+  const smoothVoice = smooth(voice, 1, transient);
+  const smoothHiss = smooth(hiss, 1, transient);
   let lastBand = null;
   return formants.map((f, i) => {
     lastBand = bands[i] || lastBand;
