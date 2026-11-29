@@ -15,7 +15,12 @@ for _ in $(seq 120); do
   sleep 1
 done
 
-flags=(--user-data-dir="$PROFILE" --no-first-run --noerrdialogs --password-store=basic)
+# Kip opens by himself at login, so there is no click to unlock the speakers with. Without
+# this a Pi that boots with the voice already on sits silent until somebody taps the screen,
+# because Chromium keeps audio suspended until a user gesture. Kip has his own profile and
+# only ever loads 127.0.0.1, so this allows nothing else to make noise.
+flags=(--user-data-dir="$PROFILE" --no-first-run --noerrdialogs --password-store=basic
+       --autoplay-policy=no-user-gesture-required)
 case "${1:-}" in
   --kiosk) exec chromium "${flags[@]}" --kiosk --disable-infobars --disable-session-crashed-bubble "$URL" ;;
   --start) exec chromium "${flags[@]}" --start-maximized --app="$URL" ;;
