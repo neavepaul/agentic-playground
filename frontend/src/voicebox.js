@@ -7,6 +7,8 @@
  * score() is pure (tested in tests/voicebox.test.js); play() and the toggle need a browser.
  */
 
+import { speak, stopVoice } from './speech/voice.js';
+
 const MODES = ['off', 'chords', 'translated'];
 const LABELS = { off: 'Voice off', chords: 'Chords', translated: 'Chords + English' };
 const STORE = 'kip-voice';
@@ -144,21 +146,18 @@ export function play(chords, moodName = 'content') {
   });
 }
 
+// Kip's own voice, built from the words in speech/. The browser's speechSynthesis used to do
+// this, but it is a different voice on every machine and often missing on a Pi.
 function translate(text) {
-  const synth = globalThis.speechSynthesis;
-  if (!synth || !text) return Promise.resolve();
-  return new Promise((resolve) => {
-    const line = new SpeechSynthesisUtterance(text);
-    line.rate = 1.05;
-    line.pitch = 0.9;
-    line.onend = line.onerror = () => resolve();
-    synth.speak(line);
-  });
+  if (!text) return Promise.resolve();
+  const mood = MOODS[currentMood] || MOODS.content;
+  // The chords' root note sets the register; the voice starts from a speaking pitch instead.
+  return speak(text, { f0: 110 * 2 ** ((mood.root - 60) / 12), pace: mood.pace });
 }
 
 export function stop() {
   playing?.stop();
-  globalThis.speechSynthesis?.cancel();
+  stopVoice();
 }
 
 let mode = 'off';

@@ -132,7 +132,10 @@ The **Kip** panel shows his mood, traits and how well you know each other.
 The **voice** button in the top bar turns on Kip's voice box: each reply played as chords, the way
 an Eridian talks, generated in the browser from the words (same words, same music; his mood sets
 key, register and pace; questions climb at the end). Click again for **Chords + English**, which
-adds the browser's own speech as a translator. Nothing is sent anywhere and no model is involved.
+adds the words themselves, said by a synthesizer built the same way: a buzz for the voice, five
+resonators standing in for the throat and mouth, and hiss for the consonants. It is the same voice
+on every machine, which the browser's own speech is not — and it is there on a Pi, where often no
+speech voice is installed at all. Nothing is sent anywhere and no model is involved.
 
 Things to ask:
 
