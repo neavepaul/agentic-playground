@@ -138,3 +138,10 @@
 {"say": "where is it being played?", "context": ["when is the india cricket game today?"], "intent": "information.sports", "tool": "web_search", "focus": "venue", "fast": true, "tags": ["context"]}
 {"say": "btw whats the score ofthe india cricket match", "intent": "information.sports", "tool": "web_search", "domain": "cricket", "entities": ["India"], "focus": "score", "fast": true, "tags": ["regression"], "note": "a live run missed the fast path on 'btw whats'"}
 {"say": "no not this india new zealand", "context": ["btw whats the score ofthe india cricket match"], "intent": "information.sports", "tool": "web_search", "entities": ["India", "New Zealand"], "fast": true, "correction": true, "tags": ["regression", "correction"], "note": "a live run read the 'no' as a refusal: Kip said 'I check' and nothing ran"}
+{"say": "what's the rating of how to train your dragon 2 on imdb", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "rating", "fast": true, "tags": ["regression"]}
+{"say": "imdb rating for dune part two", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "rating", "fast": true}
+{"say": "how much has the new avatar made at the box office", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "box office", "fast": true}
+{"say": "what's good on netflix right now", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "what to watch", "fast": true}
+{"say": "is the latest mission impossible any good", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "reviews", "fast": false}
+{"say": "who directed jaws", "intent": "information.general", "tool": null, "fast": false}
+{"say": "what year was the godfather released", "intent": "information.general", "tool": null, "fast": false}

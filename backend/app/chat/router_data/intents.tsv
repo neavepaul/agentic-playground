@@ -438,3 +438,31 @@ information.sports	ligue 1 results
 information.sports	champions league results
 information.sports	when are the next premier league games
 information.sports	nba schedule tonight
+# Films and television. Only the half that moves: a rating, a take, what is on this week.
+information.entertainment	what's the rating of how to train your dragon 2 on imdb
+information.entertainment	imdb rating for dune part two
+information.entertainment	what did the new spiderman film get on rotten tomatoes
+information.entertainment	how is the new batman movie rated
+information.entertainment	is the latest mission impossible any good
+information.entertainment	what are the reviews like for the new pixar film
+information.entertainment	how much has the new avatar made at the box office
+information.entertainment	box office numbers for the weekend
+information.entertainment	what's good on netflix right now
+information.entertainment	what new films are out this week
+information.entertainment	what's showing in cinemas
+information.entertainment	when does the next episode come out
+information.entertainment	has the trailer for the sequel dropped yet
+information.entertainment	when is the next season released
+information.entertainment	is the new series worth watching
+information.entertainment	metacritic score for the new zelda film
+information.entertainment	what is oppenheimer rated on imdb
+information.entertainment	top rated movies this year
+information.entertainment	what films won at the baftas
+information.entertainment	is that film on prime video yet
+# Films whose answer never changes: ordinary knowledge, not something to look up.
+information.general	who directed jaws
+information.general	what year was the godfather released
+information.general	who played gandalf in lord of the rings
+information.general	what is the plot of inception
+information.general	how long is the shawshank redemption
+information.general	which studio made toy story

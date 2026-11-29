@@ -84,9 +84,31 @@ _READ_PAGE = re.compile(r"\bi(?:'ve| have| just)?\s+(?:read|opened|visited|check
 _SEARCHED = re.compile(r"\bi(?:'ve| have| just)?\s+(?:searched|googled|looked (?:it|that) up online)\b")
 
 
+# Kip talks in clipped sentences -- "Search done", "I run web search now", "Search running" --
+# and every pattern in this file is written for ordinary English. That gap let him promise a
+# lookup, narrate it running, and announce its result, with no errand behind any of it and
+# neither guard here noticing: his own voice made him invisible to them. Rather than teach
+# each pattern two dialects, his grammar is rewritten into the one they already read.
+_CLIPPED = (
+    (re.compile(r"\b(?:web\s+)?(?:search|lookup)\s+(?:is\s+)?(?:done|complete|finished|over)\b"), "i have searched"),
+    (re.compile(r"\b(?:web\s+)?(?:search|lookup)\s+(?:is\s+)?(?:running|started|going|underway)\b"), "i am searching"),
+    (re.compile(r"\bi\s+(?:run|do|start)\s+(?:a\s+|the\s+)?(?:web\s+)?(?:search|lookup)\b"), "i will search"),
+    (re.compile(r"\bdata\s+(?:is\s+)?coming\b"), "i am searching"),
+    (re.compile(r"\b(?:result|answer)\s+(?:is\s+)?coming\b"), "i am searching"),
+)
+
+
+def plain(reply: str) -> str:
+    """Kip's clipped grammar in the ordinary English the patterns here are written for."""
+    text = reply.casefold()
+    for clipped, ordinary in _CLIPPED:
+        text = clipped.sub(ordinary, text)
+    return text
+
+
 def unsupported_execution(reply: str, manager) -> list[str]:
     """Claims of having run a tool, with no successful run (or a different output) on record."""
-    text = reply.casefold()
+    text = plain(reply)
     successes = {tool: [] for tool in DIGITAL}
     for _, entry in _entries(manager):
         if entry["tool"] in DIGITAL and entry["success"]:
@@ -107,10 +129,14 @@ def unsupported_execution(reply: str, manager) -> list[str]:
 
 # Kip's grammar: "I check flight prices", "I'll look it up", "Let me search". Only verbs that mean going to
 # look something up or work something out; "I find it odd" and "I check my notes" are not promises.
-_PROMISE = re.compile(r"\b(?:i(?:'ll| will| shall)?|let me|i(?:'m| am) going to)\s+(?:now\s+|first\s+|quickly\s+|just\s+|go\s+)?"
+_PROMISE = re.compile(r"\b(?:i(?:'m| am) going to|i(?:'m| am)|i(?:'ll| will| shall)?|let me)\s+"
+                      r"(?:now\s+|first\s+|quickly\s+|just\s+|go\s+)?"
                       r"(?P<verb>check|search(?: for)?|look(?: it| that)? up|look into|verify|research|calculate|compute|"
+                      r"searching(?: for)?|checking|researching|verifying|"      # "I'm searching for it"
                       r"work out|run the numbers|find(?= out\b| options\b| places\b| prices\b| flights\b| hotels\b"
                       r"| info\b| details\b))\b\s*(?P<what>[^.!?\n]{0,80})")
+# "When I check, it is always closed" describes a habit, not a promise to go and look now.
+_SUBORDINATE = re.compile(r"^\W*(?:when|whenever|if|after|before|while|unless|since|because|every time)\b")
 # Kip's progressive phrasing, with no "I": "Running calculation.", "Checking the totals.", "Searching now."
 _PROGRESSIVE = re.compile(r"^\W*(?P<verb>running (?:the |a )?(?:calculation|numbers|sum|math|check)|checking (?:the )?"
                           r"(?:totals?|numbers|prices|flights|options|sum)|calculating|computing|searching|looking (?:it )?up)"
@@ -127,16 +153,19 @@ _CALCULATING = ("calculate", "compute", "work out", "run the numbers", "running"
 def unkept_promise(reply: str) -> tuple[str, str] | None:
     """(what Kip said he would do, "lookup" or "calculation") when his reply promises to check or work out
     something. The caller knows whether anything was actually started."""
-    text = reply.replace("’", "'")
+    text = plain(reply.replace("’", "'"))
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
-        found = _PROMISE.search(sentence.casefold()) or _PROGRESSIVE.match(sentence.casefold())
-        if not found or _ASKING.search(sentence.casefold()):
+        found = _PROMISE.search(sentence) or _PROGRESSIVE.match(sentence)
+        if not found or _ASKING.search(sentence) or _SUBORDINATE.match(sentence):
             continue
         what = found.group("what").strip(" ,;:-")
         if _NOT_A_LOOKUP.match(what):
             continue
         if found.group("verb") in ("check", "verify") and not what:
-            continue  # "I check." alone says nothing
+            # "I check." is noise in a long sentence and a whole promise in Kip's clipped one,
+            # which is exactly how he said he would look up a film rating and then did not.
+            if len(sentence.split()) > 3:
+                continue
         verb = re.sub(r"^(running|checking|searching|calculating|computing|looking)\b",
                       lambda m: _BASE_VERB[m.group(1)], found.group("verb"))
         clause = f"{verb} {what}".strip()

@@ -290,7 +290,20 @@ async def test_on_small_talk_about_sport_gets_a_reply_not_a_lookup(ran):
 
 
 def test_live_intents_are_the_ones_that_change_by_the_hour():
-    assert LIVE == {"information.sports", "information.weather", "information.finance", "information.news"}
+    # Films are here for the half of them that moves: a rating, a take, what is on this week.
+    # Who directed a film never changes and stays ordinary knowledge, which the next test checks.
+    assert LIVE == {"information.sports", "information.weather", "information.finance", "information.news",
+                    "information.entertainment"}
+
+
+def test_a_film_rating_is_looked_up_and_a_films_director_is_not(router):
+    """Kip once announced a film's IMDb rating as a search result with nothing searched. The
+    rating changes, so it has to be looked up; who directed it does not, so it must not be."""
+    rating = router.route("what's the rating of how to train your dragon 2 on imdb", today=TODAY)
+    assert rating.intent == "information.entertainment" and rating.capability == "web_search"
+    assert rating.domain == "entertainment" and rating.focus == "rating" and rating.live
+    director = router.route("who directed jaws", today=TODAY)
+    assert director.intent == "information.general" and director.capability is None and not director.live
 
 
 # ── the run that went wrong: "when is the india new zealand game starting" ──────

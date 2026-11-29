@@ -25,10 +25,28 @@ def test_a_promise_to_look_something_up_is_found(text, expected):
     assert unkept_promise(text) == expected
 
 
+# Kip speaks clipped, and these patterns were written for ordinary English. He once promised a
+# film rating, narrated the search running, and announced the result, with no errand behind any
+# of it and nothing here noticing: his own voice made him invisible to his own guard rail.
+# These are the exact sentences he said that day.
+@pytest.mark.parametrize("text, expected", [
+    ("I do not know current IMDb rating. I check.", ("check", "lookup")),
+    ("I run web search now. IMDb page for How to Train Your Dragon 2.", ("search", "lookup")),
+    ("Search running. Data coming.", ("search", "lookup")),
+    ("I do lookup now.", ("search", "lookup")),
+    ("I am searching for the rating now.", ("search for the rating", "lookup")),
+])
+def test_a_promise_in_kips_own_clipped_voice_is_found(text, expected):
+    assert unkept_promise(text) == expected
+
+
 @pytest.mark.parametrize("text", [
     "I check my notes. Plan set.", "I can search web for that. Want me to?", "I search web for quiet beaches, question?",
     "I find Palolem too loud.", "I check with you first.", "Nice to meet you, Claude.", "I checked it yesterday.",
-    "I don't check prices.", "Should I check the price?", "Running late today.", ""])
+    "I don't check prices.", "Should I check the price?", "Running late today.", "",
+    # A habit is not a promise to go and look now, however much it sounds like one.
+    "When I check, it is always closed.", "Every time I check, it is shut.",
+    "If I check later I will tell you.", "The search box is on the left."])
 def test_things_that_are_not_promises_are_left_alone(text):
     assert unkept_promise(text) is None
 
@@ -166,3 +184,17 @@ async def test_ordinary_replies_are_never_flagged():
     session.submit("What drink do I like?")
     await session.drain()
     assert corrections(session) == []
+
+
+@pytest.mark.asyncio
+async def test_kips_clipped_promise_is_called_out_rather_than_narrated():
+    """Kip once said "I check", narrated a search running, and announced its result, with no
+    errand behind any of it. His clipped grammar matched none of the patterns meant to catch
+    exactly that, so nothing stopped him. The router now sends film ratings to a lookup, but
+    this guard is what has to hold for every question it does not recognise."""
+    session, model, manager, _ = make_session([reply("I do not know current price. I check.")])
+    session.submit("Our budget is forty thousand each, including flights from Pune.")
+    await session.drain()
+    assert corrections(session) == ["Scratch that: I haven't started that. Say yes and I check."]
+    assert session.offer and session.offer.goal.startswith(LOOKUP_PREFIX + "check")
+    assert not manager.tasks, "nothing should have run behind his back either"

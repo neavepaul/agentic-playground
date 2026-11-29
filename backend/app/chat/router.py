@@ -26,15 +26,21 @@ from .intent import is_live_fact, read_intent
 
 DATA = Path(__file__).parent / "router_data" / "intents.tsv"
 # Answers that change by the hour: always looked up, never recited from a model's memory.
-LIVE = frozenset({"information.sports", "information.weather", "information.finance", "information.news"})
+# Films are here for the half of them that moves. Who directed a film never changes and is
+# ordinary knowledge; its rating, what it took, and what is streaming this week all do, and
+# reciting those from memory is how Kip once announced a film's rating as a search result
+# without having searched for anything.
+LIVE = frozenset({"information.sports", "information.weather", "information.finance", "information.news",
+                  "information.entertainment"})
 THRESHOLD = 0.55           # below this the router has no opinion and the usual path decides
 FRAME_TURNS = 3            # a follow-up may lean on the information request this many messages back
 SPORTS = frozenset({"f1", "cricket", "football", "tennis", "basketball", "motogp"})
 DOMAIN_NAMES = {"f1": "Formula 1", "cricket": "cricket", "football": "football", "tennis": "tennis",
                 "basketball": "NBA", "motogp": "MotoGP", "weather": "weather", "finance": "markets",
-                "news": "news"}
+                "news": "news", "entertainment": "films and television"}
 INTENT_OF_DOMAIN = {**{d: "information.sports" for d in SPORTS}, "weather": "information.weather",
-                    "finance": "information.finance", "news": "information.news"}
+                    "finance": "information.finance", "news": "information.news",
+                    "entertainment": "information.entertainment"}
 
 # ── lexicon: alias -> (canonical name, domain, kind). Ambiguous aliases ("max", "city",
 # "apple") count only when something else already points at their domain. ──────────────
@@ -126,6 +132,11 @@ _CUES = {
     "finance": r"stocks?|shares?|share price|markets?|portfolio|holdings|investments|trading|exchange rate|rupees?|dollars?|euros?|usd|inr|"
                r"crypto|price of|prices?|fed|interest rates?",
     "news": r"news|headlines?|breaking|top stories|trending|election\w*",
+    # Deliberately narrow. "series" belongs to cricket, "race" to Formula 1, "oscar" is a
+    # driver, and "streaming" is how a match is watched: none of them are here.
+    "entertainment": r"imdb|rotten tomatoes|metacritic|letterboxd|box office|movies?|films?|cinemas?|"
+                     r"netflix|prime video|disney\+|hotstar|tv show|web series|episodes?|"
+                     r"trailer|sequel|prequel|screenplay|actors?|actress|directed by",
 }
 _CUE = {domain: re.compile(r"\b(?:" + pattern + r")\b") for domain, pattern in _CUES.items()}
 
@@ -619,6 +630,23 @@ class IntentRouter:
         elif intent == "information.news":
             route.domain = "news"
             route.time = slots.time or "today"
+        elif intent == "information.entertainment":
+            route.domain = "entertainment"
+            # What is being asked about a film, so a follow-up ("and the sequel?") has
+            # something to lean on. There is no lexicon of titles to name the film itself.
+            route.focus = next((name for name, cue in _FILM_FOCUS if re.search(cue, lowered)), None)
+            route.time = slots.time or "now"
+
+
+# What a film question asks for, most specific first.
+_FILM_FOCUS = (
+    ("rating", r"\brating|rated|score on|imdb|rotten tomatoes|metacritic|out of (?:ten|10)\b"),
+    ("reviews", r"\breviews?|any good|worth watching|what did .* think\b"),
+    ("box office", r"\bbox office|takings|grossed|made at the\b"),
+    ("release date", r"\bwhen (?:is|does|did)|released?|out yet|comes? out|drops?\b"),
+    ("what to watch", r"\bwhat'?s (?:good|on|new)|recommend|showing|streaming on\b"),
+    ("cast", r"\bwho (?:plays?|played|stars?|is in)|cast\b"),
+)
 
 
 def _most_common(items: list[str]) -> str | None:
@@ -705,6 +733,12 @@ def _query(route: Route, said: str, today: date) -> tuple[str, str]:
         query = " ".join(filter(None, [who or "", route.focus or "", normalize(said) if not who else "",
                                        route.time if route.time != "now" else "today"]))
         meaning = f"Markets: {who or 'what they asked about'} — {route.focus or 'latest move'}, {when or 'right now'}."
+    elif route.intent == "information.entertainment":
+        # There is no lexicon of film titles, so the question's own words are the query. It
+        # carries the year because a rating today is not the rating it had last year.
+        asked = normalize(said)
+        query = " ".join(filter(None, [asked, str(today.year)]))
+        meaning = f"Films and television: {asked}, as it stands {when or 'today'}."
     else:
         query = " ".join(filter(None, [normalize(said), today.strftime("%d %B %Y")]))
         meaning = f"News: {normalize(said)}, {when or 'today'}."
