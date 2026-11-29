@@ -139,10 +139,15 @@ FILM_SECONDS = 3_600
 # Two steps rather than one: the question may open with an asking phrase, or with "rating of"
 # on its own, or with both. One pattern trying to cover every order got the common cases wrong.
 _FILM_ASK = re.compile(r"^\s*(?:whats|what's|what is|what was|hows|how good (?:is|was)|how (?:is|was)|"
-                       r"is|when (?:was|did)|who (?:directed|starred in)|tell me about)\b\s*", re.I)
-_FILM_OF = re.compile(r"^\s*(?:the\s+)?(?:imdb\s+)?(?:rating|score)\s*(?:of|for)?\s*", re.I)
+                       r"is|when (?:was|did)|who (?:directed|starred in)|tell me about|"
+                       r"(?:give|show) me|summari[sz]e)\b\s*", re.I)
+_FILM_OF = re.compile(r"^\s*(?:the\s+)?(?:imdb\s+)?(?:rating|score|plot|story|synopsis|premise)\s*"
+                      r"(?:of|for|to)?\s*", re.I)
+# "the movie odyssey": the kind word comes before the title as often as after it, and the tail
+# pattern below would otherwise cut the title off along with it, leaving OMDb the word "the".
+_FILM_LEAD = re.compile(r"^\s*(?:the\s+)?(?:movie|film|show|series)\s+(?:called\s+)?", re.I)
 _FILM_TAIL = re.compile(r"\b(?:rated|rating|on imdb|on rotten tomatoes|any good|worth watching|"
-                        r"released?|come out|film|movie)\b.*$", re.I)
+                        r"released?|come out|about|plot|film|movie)\b.*$", re.I)
 
 
 _COMPANION = re.compile(r"\b(?:making of|behind the scenes|a look (?:back )?at|featurette)\b", re.I)
@@ -151,7 +156,7 @@ _COMPANION = re.compile(r"\b(?:making of|behind the scenes|a look (?:back )?at|f
 def _film_title(said: str) -> str:
     """The title out of the question, by taking the asking words off both ends."""
     title = _FILM_OF.sub("", _FILM_ASK.sub("", (said or "").replace("’", "'"))).strip(" ?.!,")
-    title = _FILM_TAIL.sub("", title).strip(" ?.!,'\"")
+    title = _FILM_TAIL.sub("", _FILM_LEAD.sub("", title)).strip(" ?.!,'\"")
     return " ".join(title.split())[:120]
 
 
@@ -179,7 +184,13 @@ async def _films(q: dict, get, key: str) -> FeedAnswer | None:
     if _COMPANION.search(name) and not _COMPANION.search(title):
         return None
     rating, votes = film.get("imdbRating"), film.get("imdbVotes")
+    plot = (film.get("Plot") or "").strip()
     said = f"{name}{f' ({year})' if year else ''}"
+    if q.get("focus") == "plot" and plot and plot != "N/A":
+        # OMDb's own synopsis, said as theirs. Asked what a film is about, Kip used to answer
+        # from the model's memory or not at all; a borrowed sentence with a source beats both.
+        return FeedAnswer(f"{said}: {plot.rstrip('.')}.", _imdb_link(film),
+                          f"IMDb via OMDb: {name}", "omdb")
     if rating and rating != "N/A":
         said += f" is rated {rating} out of 10 on IMDb"
         if votes and votes != "N/A":
@@ -188,8 +199,11 @@ async def _films(q: dict, get, key: str) -> FeedAnswer | None:
         said += f" was released on {film['Released']}"
     else:
         return None
-    link = f"https://www.imdb.com/title/{film['imdbID']}/" if film.get("imdbID") else "https://www.omdbapi.com/"
-    return FeedAnswer(said + ".", link, f"IMDb via OMDb: {name}", "omdb")
+    return FeedAnswer(said + ".", _imdb_link(film), f"IMDb via OMDb: {name}", "omdb")
+
+
+def _imdb_link(film: dict) -> str:
+    return f"https://www.imdb.com/title/{film['imdbID']}/" if film.get("imdbID") else "https://www.omdbapi.com/"
 
 
 # ── books ───────────────────────────────────────────────────────────────────────

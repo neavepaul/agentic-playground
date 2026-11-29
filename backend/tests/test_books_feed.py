@@ -121,3 +121,42 @@ async def test_a_companion_piece_is_not_the_film_they_meant():
                 "imdbVotes": "445,662", "imdbID": "tt2820852"}
     answer = await _films({"said": "rating of furious 7"}, the_film, "k")
     assert "Furious 7 (2015) is rated 7.1" in answer.answer
+
+
+@pytest.mark.parametrize("said, title", [
+    # "the movie X about": the kind word came before the title, and the tail pattern cut the
+    # title away with it, leaving OMDb the single word "the".
+    ("what is the movie odyssey about", "odyssey"),
+    ("what is the plot of the odyssey", "the odyssey"),
+    ("whats the plot of the movie odyssey", "odyssey"),
+    ("tell me about the film the odyssey", "the odyssey"),
+    ("what is the film arrival about", "arrival"),
+    ("whats the plot of inception", "inception"),
+    ("give me the synopsis of oppenheimer", "oppenheimer"),
+])
+def test_a_plot_question_still_leaves_the_title_behind(said, title):
+    assert _film_title(said) == title
+
+
+@pytest.mark.asyncio
+async def test_what_a_film_is_about_is_borrowed_not_remembered():
+    """Asked for the plot of a film, Kip had no route for it at all: "plot" was not one of the
+    six things the router could ask about a film, and the feed never read OMDb's Plot field. He
+    said "Not know exact plot" and offered to search instead."""
+    async def pretend(url, headers=None):
+        return {"Response": "True", "Title": "The Odyssey", "Year": "2026", "imdbRating": "N/A",
+                "Plot": "After the Trojan War, Odysseus faces a dangerous voyage back to Ithaca.",
+                "imdbID": "tt33764258"}
+    answer = await _films({"said": "what is the movie odyssey about", "focus": "plot"}, pretend, "k")
+    assert answer.answer == ("The Odyssey (2026): After the Trojan War, Odysseus faces a "
+                             "dangerous voyage back to Ithaca.")
+    assert answer.url == "https://www.imdb.com/title/tt33764258/" and answer.provider == "omdb"
+
+
+@pytest.mark.asyncio
+async def test_a_plot_question_falls_back_to_the_rating_when_omdb_has_no_plot():
+    async def no_plot(url, headers=None):
+        return {"Response": "True", "Title": "Inception", "Year": "2010", "Plot": "N/A",
+                "imdbRating": "8.8", "imdbVotes": "2,600,000", "imdbID": "tt1375666"}
+    answer = await _films({"said": "whats the plot of inception", "focus": "plot"}, no_plot, "k")
+    assert "rated 8.8 out of 10 on IMDb" in answer.answer

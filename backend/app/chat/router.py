@@ -644,6 +644,14 @@ class IntentRouter:
             # something to lean on. There is no lexicon of titles to name the film itself.
             route.focus = next((name for name, cue in _FILM_FOCUS if re.search(cue, lowered)), None)
             route.time = slots.time or "now"
+            # There is no lexicon of titles, so a film question holds no entity the slot reader
+            # can see and never counted as backed by its own words, however plainly it asked.
+            # What it asks for is visible even when what it asks about is not: "the plot of",
+            # "who stars in" are domain words as surely as "forecast" is. Not when the film is
+            # named loosely though ("the latest Mission Impossible") — OMDb matches a title
+            # exactly, so a question with no title to pin belongs on the web lookup.
+            if route.focus and not _VAGUE_FILM.search(lowered):
+                route.evidence = True
 
 
 # What a book question asks for. Open Library answers the first three from one search.
@@ -655,7 +663,13 @@ _BOOK_FOCUS = (
 )
 
 # What a film question asks for, most specific first.
+# A film named by where it sits in a run rather than by its title: nothing OMDb can look up.
+_VAGUE_FILM = re.compile(r"\b(?:latest|newest|new|next|upcoming|recent|that|this|sequel|prequel)\b")
 _FILM_FOCUS = (
+    # Before "rating": "what's the story" is a plot question, and "score" must not claim it.
+    # "what is the odyssey about" ends on its question word, so a trailing "about" counts too.
+    ("plot", r"\bplot|storyline|synopsis|premise|what happens in|the story (?:of|behind)\b|"
+             r"\babout\s*\??\s*$"),
     ("rating", r"\brating|rated|score on|imdb|rotten tomatoes|metacritic|out of (?:ten|10)\b"),
     ("reviews", r"\breviews?|any good|worth watching|what did .* think\b"),
     ("box office", r"\bbox office|takings|grossed|made at the\b"),

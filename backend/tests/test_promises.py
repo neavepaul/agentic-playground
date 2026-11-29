@@ -3,7 +3,7 @@ import pytest
 
 from app.chat.evidence import unkept_promise
 from app.chat.intent import read_intent
-from app.chat.session import LOOKUP_PREFIX
+from app.chat.session import LOOKUP_PREFIX, _assents
 from app.tasks.permissions import READ_ONLY
 from tests.test_chat import make_session, reply
 
@@ -198,3 +198,35 @@ async def test_kips_clipped_promise_is_called_out_rather_than_narrated():
     assert corrections(session) == ["Scratch that: I haven't started that. Say yes and I check."]
     assert session.offer and session.offer.goal.startswith(LOOKUP_PREFIX + "check")
     assert not manager.tasks, "nothing should have run behind his back either"
+
+
+@pytest.mark.parametrize("text, bare", [
+    ("Yes", True), ("yes please", True), ("ok go ahead", True), ("Sure, do it", True),
+    ("Thanks", True), ("ok", True),
+    ("please find the keys", False), ("What is the movie odyssey about", False),
+    ("yes but check imdb instead", False),
+])
+def test_a_bare_go_ahead_is_told_from_a_request(text, bare):
+    assert _assents(text) is bare
+
+
+@pytest.mark.asyncio
+async def test_a_promise_after_a_yes_looks_up_the_question_not_the_yes():
+    """Asked what a film was about, Kip offered to check, and the "yes" that followed was the
+    message in hand when his next promise went unkept. The goal was built from that message and
+    his own clipped clause, so it read "Look up online: check. They said: Yes" — and the errand
+    dutifully searched for the words "They said: Yes", returning engagement-announcement quotes.
+
+    The router now takes film questions straight to the feed, so that exact exchange no longer
+    reaches this path. The subject still has to survive the yes for every question it does not
+    recognise, which is what this covers."""
+    session, model, manager, _ = make_session(
+        [reply("Prices change. Check web?"), reply("Good. I check.")])
+    session.submit("Our budget is forty thousand each, including flights from Pune.")
+    await session.drain()
+    session.submit("Yes")
+    await session.drain()
+    assert session.offer, "the unkept promise should still be held for a yes"
+    assert "pune" in session.offer.goal.casefold(), session.offer.goal
+    assert not session.offer.goal.casefold().endswith("they said: yes"), session.offer.goal
+    assert not manager.tasks, "a held promise runs nothing until they say yes to it"

@@ -47,6 +47,14 @@ _OWN_OLD_LINE = re.compile(r"\s*\|\s*I replied:.*$", re.S)
 _FIGURE = re.compile(r"\d[\d,.]*\s*(?:°|degrees?|celsius|fahrenheit|%|percent|runs?|wickets?|overs?|points?|goals?|"
                      r"rupees?|dollars?|pounds?|euros?|crore|lakh)|[₹$£€]\s*\d|\b\d{1,3}\s*(?:/|for)\s*\d{1,2}\b")
 LOOKUP_PREFIX = "Look up online: "
+# "Yes", "ok go ahead": an answer to Kip with no question of its own in it. Stripped a word at
+# a time, because the go-ahead comes in runs ("sure, go ahead", "yes please do it").
+_ASSENT = re.compile(r"^(?:yes|yeah|yep|yup|sure|ok|okay|alright|all right|fine|please|do it|"
+                     r"go ahead|go for it|sounds good|absolutely|of course|definitely|certainly|"
+                     r"thanks|thank you|cheers|kip)\b[\s,.!]*", re.I)
+# How far back a promise may reach for the question it answers: the offer that prompted the
+# "yes" is one or two exchanges old, never a different subject from earlier in the chat.
+_PROMISE_LOOKBACK = 6
 _TOPIC_STOP = {"about", "again", "could", "does", "from", "have", "just", "know", "last", "like", "much", "next",
                "now", "okay", "please", "really", "right", "should", "still", "tell", "than", "that", "their",
                "them", "then", "there", "they", "this", "what", "when", "where", "which", "while", "will",
@@ -1210,6 +1218,21 @@ class ChatSession:
         elif not started and user_turn is not None:
             self._hold_promise(reply, user_turn)
 
+    def _promise_question(self, user_turn: dict) -> str:
+        """The question Kip's promise was an answer to, which is what the lookup should go after.
+
+        Usually that is the message in hand. But a promise often follows a bare "yes" to an offer
+        Kip made a moment earlier, and the question is then further back. The promise clause cannot
+        stand in for it: Kip's grammar is clipped, so "I check." yields the single word "check",
+        and the goal built from it searched the word "Yes" instead of the film it was asked about.
+        """
+        if not _assents(user_turn["text"]):
+            return user_turn["text"]
+        for turn in list(self.turns)[-_PROMISE_LOOKBACK:][::-1]:
+            if turn["id"] != user_turn["id"] and turn["role"] == "user" and not _assents(turn["text"]):
+                return turn["text"]
+        return ""
+
     def _hold_promise(self, reply: str, user_turn: dict) -> None:
         """"I check flight prices" with no errand behind it: say so, and hold the lookup for a yes
         instead of leaving the promise hanging or starting work nobody asked for."""
@@ -1218,7 +1241,8 @@ class ChatSession:
             return
         clause, kind = promise
         if kind == "lookup" and not self.manager.restrictions.forbids_tool("web_search"):
-            goal = f"{LOOKUP_PREFIX}{clause}. They said: {user_turn['text']}"
+            asked = self._promise_question(user_turn) or user_turn["text"]
+            goal = _clip(f"{LOOKUP_PREFIX}{clause}. They said: {asked}", 600)
             if task_identity(goal) not in self._declined:
                 self._make_offer(goal, user_turn, asked_for=False)
                 if self.offer and self.offer.goal == goal:
@@ -1532,6 +1556,14 @@ def _read_plan(said: str) -> GoalPlan | None:
     return GoalPlan(summary="Read the page they named.",
                     conditions=[GoalCondition(kind="answer", required_tools=["read_webpage"])],
                     initial_actions=[InitialCapability(tool="read_webpage", arguments={"url": urls.pop()})])
+
+
+def _assents(text: str) -> bool:
+    """Nothing in this message but a go-ahead. "Please find the keys" keeps its request."""
+    rest = text.strip()
+    while (shorter := _ASSENT.sub("", rest, count=1)) != rest:
+        rest = shorter
+    return not rest.strip(" .,!?")
 
 
 # ── status and narration helpers (deterministic, no model calls) ───────────────

@@ -147,3 +147,8 @@
 {"say": "what year was the godfather released", "intent": "information.general", "tool": null, "fast": false}
 {"say": "when was dune published", "intent": "information.books", "tool": "web_search", "domain": "books", "focus": "published", "fast": true, "tags": ["regression"]}
 {"say": "who wrote project hail mary", "intent": "information.books", "tool": "web_search", "domain": "books", "focus": "author", "fast": true}
+{"say": "What is the movie oddesey about", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "plot", "fast": true, "tags": ["regression"]}
+{"say": "what is the plot of the odyssey", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "plot", "fast": true, "tags": ["regression"]}
+{"say": "whats the plot of inception", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "plot", "fast": true}
+{"say": "what is dune part two about", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "plot", "fast": true}
+{"say": "what happens in the godfather", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "plot", "fast": true}
