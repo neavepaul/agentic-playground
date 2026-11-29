@@ -32,7 +32,9 @@ function segmentsOf(symbols) {
   for (const [i, { name, stress, phone }] of sounds.entries()) {
     const next = sounds[i + 1];
     const base = { phone, name, stress };
-    if (phone.type === 'stop') {
+    if (phone.type === 'pause') {
+      segments.push({ ...base, kind: 'pause', ms: phone.dur });
+    } else if (phone.type === 'stop') {
       segments.push({ ...base, kind: 'closure', ms: phone.dur });
       // A stop straight before another stop is never released: "act" has one burst, not two.
       if (next && next.phone.type === 'stop') continue;
@@ -67,8 +69,9 @@ function shapeOf(segment, next) {
   return target;
 }
 
-function stretch(segment, index, total, pace) {
+function stretch(segment, index, total, pace, pauseScale) {
   let ms = segment.ms;
+  if (segment.kind === 'pause') return (ms * pauseScale) / pace;
   if (segment.kind === 'burst' || segment.kind === 'aspiration') return ms / pace;
   if (segment.stress === 1) ms *= 1.25;
   else if (segment.stress === 0) ms *= 0.7;
@@ -120,6 +123,7 @@ function smooth(values, width) {
 
 function levelOf(segment) {
   const { phone, kind } = segment;
+  if (kind === 'pause') return { ...SILENCE, band: null };
   if (kind === 'closure') {
     return phone.voiced ? { voice: 0.2, noise: 0, band: null } : { ...SILENCE, band: null };
   }
@@ -137,7 +141,8 @@ function levelOf(segment) {
  * bandwidths, excitation and pitch the synthesizer should use for those five milliseconds.
  */
 export function track(symbols, options = {}) {
-  const { pace = 1, f0 = 110, question = false, frameMs = FRAME_MS } = options;
+  const { pace = 1, f0 = 110, question = false, frameMs = FRAME_MS,
+    accent = 3, brightness = 0.5, pause = 1 } = options;
   const segments = segmentsOf(symbols);
   if (segments.length === 0) return [];
 
@@ -167,7 +172,7 @@ export function track(symbols, options = {}) {
 
   let at = 0;
   for (const [i, segment] of segments.entries()) {
-    segment.frames = Math.max(1, Math.round(stretch(segment, i, segments.length, pace) / frameMs));
+    segment.frames = Math.max(1, Math.round(stretch(segment, i, segments.length, pace, pause) / frameMs));
     segment.start = at;
     segment.middle = at + Math.floor(segment.frames / 2);
     at += segment.frames;
@@ -219,13 +224,31 @@ export function track(symbols, options = {}) {
     }
   }
 
-  // Pitch falls across an utterance the way breath does; a question turns that round at the end.
+  // Pitch falls across a phrase the way breath does, and starts again after a full stop:
+  // without the reset a long reply would slide steadily into the floor.
+  const pitch = new Array(count).fill(f0);
+  let phrase = 0;
+  for (const segment of segments) {
+    for (let i = segment.start; i < segment.start + segment.frames; i += 1) {
+      pitch[i] = f0 * 2 ** ((-0.06 * (i - phrase) * frameMs) / 1000);
+    }
+    if (segment.kind === 'pause' && segment.phone.sentence) phrase = segment.start + segment.frames;
+  }
+
+  // Each stressed sound is lifted and let down again. That rise and fall is the tune of a
+  // phrase, and without it the words are intelligible but plainly not English.
+  for (const segment of segments) {
+    if (segment.stress !== 1 || !isShaped(segment)) continue;
+    for (let i = segment.start; i < segment.start + segment.frames; i += 1) {
+      pitch[i] *= 2 ** ((accent * Math.sin(Math.PI * ((i - segment.start) / segment.frames))) / 12);
+    }
+  }
+
   const lift = Math.max(1, Math.round(300 / frameMs));
-  const pitch = new Array(count);
-  for (let i = 0; i < count; i += 1) {
-    let hz = f0 * 2 ** ((-0.06 * i * frameMs) / 1000);
-    if (question && i > count - lift) hz *= 2 ** (0.5 * ease((i - (count - lift)) / lift));
-    pitch[i] = hz;
+  if (question) {
+    for (let i = Math.max(0, count - lift); i < count; i += 1) {
+      pitch[i] *= 2 ** (0.5 * ease((i - (count - lift)) / lift));
+    }
   }
 
   const smoothVoice = smooth(voice, 1);
@@ -241,6 +264,7 @@ export function track(symbols, options = {}) {
       af: smoothHiss[i],
       noise: lastBand || ASPIRATION_BAND,
       zero: zeros[i],
+      tilt: 0.35 + 0.45 * brightness,
       nasal: nasality[i],
     };
   });

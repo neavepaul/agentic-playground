@@ -5,11 +5,11 @@
  * one. All that is left here is handing the finished samples to the browser, and being able
  * to stop them. This is the only file in speech/ that a test cannot run.
  */
-import { transcribe } from './g2p.js';
+import { speakable } from './g2p.js';
 import { track } from './frames.js';
 import { RATE, render } from './klatt.js';
 
-const MAX_WORDS = 40;  // a long answer gets its opening said; the screen has the rest
+const MAX_SOUNDS = 220;  // a long answer gets its opening said; the screen has the rest
 
 let context = null;
 let playing = null;
@@ -24,8 +24,7 @@ function audio() {
 
 /** The samples for a line of text, or null when there is nothing to say. */
 export function voice(text, options = {}) {
-  const words = transcribe(text).slice(0, MAX_WORDS);
-  const symbols = words.flatMap((entry) => entry.phonemes);
+  const symbols = speakable(text).slice(0, MAX_SOUNDS);
   if (symbols.length === 0) return null;
   return render(track(symbols, { ...options, question: /\?\s*$/.test(String(text).trim()) }), options);
 }

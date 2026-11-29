@@ -85,6 +85,12 @@ export const SCHWA = [500, 1500, 2500];
 export const R_FORMANT3 = 1690;
 export const R_LEAD_MS = 80;
 
+// Silence between phrases. A comma is a breath; a full stop is a longer one, and the pitch
+// starts again from the top after it rather than sliding ever further down.
+export const PAUSES = { ',': '_', ';': '_', ':': '_', '.': '__', '!': '__', '?': '__' };
+PHONES._ = { type: 'pause', dur: 120 };
+PHONES.__ = { type: 'pause', dur: 260, sentence: true };
+
 const NEUTRAL = { type: 'vowel', f: [500, 1500, 2500], dur: 70 };
 
 /** Split an ARPAbet symbol into its sound and its stress: AE1 -> { phone, stress: 1 }. */
@@ -100,7 +106,7 @@ export function targetOf(phone, neighbour) {
     const around = neighbour || NEUTRAL.f;
     return [250, phone.locus, around[2]];
   }
-  if (phone.type === 'fricative') {
+  if (phone.type === 'fricative' || phone.type === 'pause') {
     // Frication has no formants of its own; the mouth is already moving to the next sound.
     return neighbour || NEUTRAL.f;
   }

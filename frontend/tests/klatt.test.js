@@ -110,8 +110,9 @@ test('an ess is hiss, and it sits high up', () => {
 });
 
 test('the voice sits at the pitch it was given', () => {
+  // accent: 0 takes the tune off, leaving the carrier pitch on its own to be measured.
   for (const asked of [80, 110, 160]) {
-    const pcm = say(['AA1', 'AA1', 'AA1'], { f0: asked });
+    const pcm = say(['AA1', 'AA1', 'AA1'], { f0: asked, accent: 0 });
     const heard = periodHz(pcm, asked);
     assert.ok(Math.abs(heard - asked) < asked * 0.08, `asked ${asked} Hz, heard ${heard.toFixed(1)}`);
   }

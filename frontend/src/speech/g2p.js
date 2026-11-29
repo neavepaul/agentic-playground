@@ -11,6 +11,7 @@
  *
  * Pure and browser-free; tested in tests/g2p.test.js.
  */
+import { PAUSES, PHONES } from './phonemes.js';
 import { lookup } from './lexicon.js';
 import { normalize } from './normalize.js';
 
@@ -202,4 +203,26 @@ export function transcribe(text) {
   return (normalize(text).match(/[A-Za-z]+/g) || [])
     .map((word) => ({ word, phonemes: phonemes(word) }))
     .filter((entry) => entry.phonemes.length > 0);
+}
+
+/**
+ * The same, but keeping punctuation as the pauses it stands for, so a reply is said in
+ * phrases instead of as one unbroken run. Commas become a breath and full stops a longer one.
+ */
+export function speakable(text) {
+  const isPause = (symbol) => PHONES[symbol]?.type === 'pause';
+  const out = [];
+  for (const piece of normalize(text).match(/[A-Za-z]+|[,;:.!?]/g) || []) {
+    const pause = PAUSES[piece];
+    if (!pause) {
+      out.push(...phonemes(piece));
+      continue;
+    }
+    if (out.length === 0) continue;                       // nothing to pause after yet
+    const last = out[out.length - 1];
+    if (!isPause(last)) out.push(pause);
+    else if (pause === '__') out[out.length - 1] = pause;  // the longer mark wins
+  }
+  while (out.length > 0 && isPause(out[out.length - 1])) out.pop();
+  return out;
 }

@@ -8,6 +8,7 @@
  */
 
 import { speak, stopVoice } from './speech/voice.js';
+import { PLAIN, voiceOf } from './speech/prosody.js';
 
 const MODES = ['off', 'chords', 'translated'];
 const LABELS = { off: 'Voice off', chords: 'Chords', translated: 'Chords + English' };
@@ -150,9 +151,7 @@ export function play(chords, moodName = 'content') {
 // this, but it is a different voice on every machine and often missing on a Pi.
 function translate(text) {
   if (!text) return Promise.resolve();
-  const mood = MOODS[currentMood] || MOODS.content;
-  // The chords' root note sets the register; the voice starts from a speaking pitch instead.
-  return speak(text, { f0: 110 * 2 ** ((mood.root - 60) / 12), pace: mood.pace });
+  return speak(text, currentVoice);
 }
 
 export function stop() {
@@ -162,9 +161,15 @@ export function stop() {
 
 let mode = 'off';
 let currentMood = 'content';
+let currentVoice = PLAIN;
 
 export function voiceMode() { return mode; }
-export function setVoiceMood(name) { currentMood = name || 'content'; }
+
+/** How Kip feels now. The chords take the mood label; the voice takes the numbers under it. */
+export function setVoiceState(persona) {
+  currentMood = persona?.mood || 'content';
+  currentVoice = voiceOf(persona);
+}
 
 /** Say one of Kip's turns, once, in the current mode. */
 export async function say(turn) {

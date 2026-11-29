@@ -117,7 +117,9 @@ export function render(frames, options = {}) {
       phase += 1;
       if (phase >= period) phase -= period;
       const pulse = phase < open ? glottis(phase / open) : 0;
-      tilt += (pulse - tilt) * 0.55;   // a real voice has no sharp corners; this softens one
+      // A real voice has no sharp corners. How much of the corner survives is what makes one
+      // voice bright and another dull, so a cheerful, confident Kip rounds it off less.
+      tilt += (pulse - tilt) * (frame.tilt ?? 0.55);
 
       let voiced = tilt * frame.av;
       const blocked = nasalZero.run(voiced);   // run every sample so its state stays honest
