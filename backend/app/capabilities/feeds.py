@@ -40,7 +40,7 @@ FOOTBALL = "https://api.football-data.org/v4/matches"
 ESPN_SPORTS = "https://site.api.espn.com/apis/site/v2/sports"
 FEEDS = {"f1": "jolpica", "cricket": "cricketdata, then espn", "weather": "open-meteo",
          "finance": "groww, coingecko, yahoo, frankfurter", "news": "google-news",
-         "football": "football-data, then espn", "basketball": "espn"}
+         "football": "football-data, then espn", "basketball": "espn", "books": "open-library"}
 
 
 # What a feed that is down, changed shape or sent something else (an HTML bot check, JSON null, a cut-off
@@ -121,7 +121,85 @@ async def _answer(question, now, get, cricket_key, football_key, groww):
         return await _football(question, now, get, football_key)
     if question.get("domain") == "basketball":
         return await _basketball(question, now, get)
+    if question.get("domain") == "books":
+        return await _books(question, get)
     return None
+
+
+# ── books ───────────────────────────────────────────────────────────────────────
+OPEN_LIBRARY = "https://openlibrary.org/search.json"
+# A book's author and year do not change, so one request can serve a day of questions about it.
+# Open Library asks to be cached and says it is not meant as a backend for other services; a
+# question somebody typed, answered once and remembered, is the use it is asking for.
+BOOK_SECONDS = 86_400
+_BOOK_STRIP = re.compile(r"^\s*(?:who (?:wrote|is the author of)|when (?:was|did)|what year (?:was|did)|"
+                         r"tell me about|how (?:many pages|long)(?: are in| is| does| has| in)?|"
+                         r"publication year (?:for|of)|author of|who is)\b", re.I)
+_BOOK_TAIL = re.compile(r"\b(?:published|released|come out|written|about|book|novel|by)\b.*$", re.I)
+
+
+def _book_title(said: str) -> str:
+    """The title out of the question. No lexicon of books exists, so this is what is left when
+    the asking words are taken off both ends."""
+    title = _BOOK_STRIP.sub("", said or "").strip(" ?.!,")
+    title = _BOOK_TAIL.sub("", title).strip(" ?.!,'\"")
+    return " ".join(title.split())[:120]
+
+
+def _closest(title: str, found: list[dict]) -> dict | None:
+    """The book they meant, out of what the search returned.
+
+    Relevance order alone is not enough: asked for "the alchemist" it offers Ben Jonson's play
+    of 1612 before Coelho's novel. An exact title beats a longer one that merely contains it,
+    and among those, the edition count decides -- the book people mean is the book that has
+    been printed the most times. Being wrong here would be the same confident wrongness we are
+    trying to get away from, just sourced differently.
+    """
+    wanted = title.casefold().strip()
+    def rank(book: dict) -> tuple:
+        name = (book.get("title") or "").casefold().strip()
+        return (name == wanted, name.startswith(wanted), int(book.get("edition_count") or 0))
+    usable = [b for b in found if b.get("author_name") or b.get("first_publish_year")]
+    return max(usable, key=rank) if usable else None
+
+
+async def _books(q: dict, get) -> FeedAnswer | None:
+    """Author, year and page count from Open Library. One search, the closest match taken.
+
+    This exists because a language model recites a publication year from memory and is often
+    subtly wrong about it -- the right decade, the wrong year. The fact does not change, which
+    once argued against looking it up; what changed the argument is that checking is nearly
+    free and being wrong is not.
+    """
+    title = _book_title(q.get("said", ""))
+    if len(title) < 3:
+        return None
+    url = (f"{OPEN_LIBRARY}?title={quote(title)}"
+           f"&fields=title,author_name,first_publish_year,number_of_pages_median,edition_count&limit=8")
+    found = (await _cached(url, get, BOOK_SECONDS)).get("docs") or []
+    book = _closest(title, found)
+    if book is None:
+        return None
+    name = book.get("title") or title
+    authors = book.get("author_name") or []
+    year = book.get("first_publish_year")
+    if not authors and not year:
+        return None
+    said = name
+    if authors:
+        said += f", by {authors[0]}"
+    if year:
+        # The author is reliable; the year is not quite. Measured against ten well-known books,
+        # Open Library had eight right and dated War and Peace to 1845 and The Alchemist to
+        # 2003 -- both translated works, where its earliest record is a translation rather than
+        # the original. So the year is attributed rather than asserted, and the answer carries
+        # the search link, which is the difference between citing a source and being wrong.
+        said += f", first published in {year} according to Open Library"
+    pages = book.get("number_of_pages_median")
+    if pages and q.get("focus") == "length":
+        said += f", about {pages} pages"
+    return FeedAnswer(said + ".", f"https://openlibrary.org/search?q={quote(title)}",
+                      f"Open Library: {name}", "open-library")
 
 
 # ── Formula 1 ───────────────────────────────────────────────────────────────────

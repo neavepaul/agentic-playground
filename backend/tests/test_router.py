@@ -293,7 +293,7 @@ def test_live_intents_are_the_ones_that_change_by_the_hour():
     # Films are here for the half of them that moves: a rating, a take, what is on this week.
     # Who directed a film never changes and stays ordinary knowledge, which the next test checks.
     assert LIVE == {"information.sports", "information.weather", "information.finance", "information.news",
-                    "information.entertainment"}
+                    "information.entertainment", "information.books"}
 
 
 def test_a_film_rating_is_looked_up_and_a_films_director_is_not(router):

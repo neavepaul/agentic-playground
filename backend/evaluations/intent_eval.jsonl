@@ -48,7 +48,7 @@
 {"say": "anything in the news today", "intent": "information.news", "tool": "web_search", "domain": "news", "time": "today", "fast": true}
 {"say": "what's the latest on the election", "intent": "information.news", "tool": "web_search", "domain": "news", "fast": true}
 {"say": "give me the headlines", "intent": "information.news", "tool": "web_search", "domain": "news", "fast": true}
-{"say": "who wrote pride and prejudice", "intent": "information.general", "tool": null, "fast": false}
+{"say": "who wrote pride and prejudice", "intent": "information.books", "tool": "web_search", "domain": "books", "focus": "author", "fast": true}
 {"say": "how far away is the sun", "intent": "information.general", "tool": null, "fast": false}
 {"say": "why do cats purr", "intent": "information.general", "tool": null, "fast": false}
 {"say": "what's the capital of japan", "intent": "information.general", "tool": null, "fast": false}
@@ -145,3 +145,5 @@
 {"say": "is the latest mission impossible any good", "intent": "information.entertainment", "tool": "web_search", "domain": "entertainment", "focus": "reviews", "fast": false}
 {"say": "who directed jaws", "intent": "information.general", "tool": null, "fast": false}
 {"say": "what year was the godfather released", "intent": "information.general", "tool": null, "fast": false}
+{"say": "when was dune published", "intent": "information.books", "tool": "web_search", "domain": "books", "focus": "published", "fast": true, "tags": ["regression"]}
+{"say": "who wrote project hail mary", "intent": "information.books", "tool": "web_search", "domain": "books", "focus": "author", "fast": true}

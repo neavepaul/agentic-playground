@@ -25,22 +25,23 @@ from app import clock
 from .intent import is_live_fact, read_intent
 
 DATA = Path(__file__).parent / "router_data" / "intents.tsv"
-# Answers that change by the hour: always looked up, never recited from a model's memory.
-# Films are here for the half of them that moves. Who directed a film never changes and is
-# ordinary knowledge; its rating, what it took, and what is streaming this week all do, and
-# reciting those from memory is how Kip once announced a film's rating as a search result
-# without having searched for anything.
+# Looked up, never recited from a model's memory. Mostly that means answers that change by the
+# hour. Books are the exception that corrected the rule: when a publication year was asked for,
+# the model gave one from memory, confidently and a couple of days out. The year never changes,
+# which once argued for leaving it to the model -- but Open Library answers it for nothing, and
+# "does this change?" turns out to be the wrong question. "Is there a cheap source, and is the
+# model reliable without one?" is the right one, and for dates, numbers and names it is not.
 LIVE = frozenset({"information.sports", "information.weather", "information.finance", "information.news",
-                  "information.entertainment"})
+                  "information.entertainment", "information.books"})
 THRESHOLD = 0.55           # below this the router has no opinion and the usual path decides
 FRAME_TURNS = 3            # a follow-up may lean on the information request this many messages back
 SPORTS = frozenset({"f1", "cricket", "football", "tennis", "basketball", "motogp"})
 DOMAIN_NAMES = {"f1": "Formula 1", "cricket": "cricket", "football": "football", "tennis": "tennis",
                 "basketball": "NBA", "motogp": "MotoGP", "weather": "weather", "finance": "markets",
-                "news": "news", "entertainment": "films and television"}
+                "news": "news", "entertainment": "films and television", "books": "books"}
 INTENT_OF_DOMAIN = {**{d: "information.sports" for d in SPORTS}, "weather": "information.weather",
                     "finance": "information.finance", "news": "information.news",
-                    "entertainment": "information.entertainment"}
+                    "entertainment": "information.entertainment", "books": "information.books"}
 
 # ── lexicon: alias -> (canonical name, domain, kind). Ambiguous aliases ("max", "city",
 # "apple") count only when something else already points at their domain. ──────────────
@@ -137,6 +138,10 @@ _CUES = {
     "entertainment": r"imdb|rotten tomatoes|metacritic|letterboxd|box office|movies?|films?|cinemas?|"
                      r"netflix|prime video|disney\+|hotstar|tv show|web series|episodes?|"
                      r"trailer|sequel|prequel|screenplay|actors?|actress|directed by",
+    # "wrote" and "published" carry this one, since there is no lexicon of book titles. "read"
+    # is left out: it is how a webpage is fetched as often as it is how a book is finished.
+    "books": r"books?|novels?|novella|paperback|hardback|author|authors|wrote|written by|"
+             r"published|publisher|isbn|open library|goodreads|audiobook|chapters?|pages?",
 }
 _CUE = {domain: re.compile(r"\b(?:" + pattern + r")\b") for domain, pattern in _CUES.items()}
 
@@ -630,6 +635,9 @@ class IntentRouter:
         elif intent == "information.news":
             route.domain = "news"
             route.time = slots.time or "today"
+        elif intent == "information.books":
+            route.domain = "books"
+            route.focus = next((name for name, cue in _BOOK_FOCUS if re.search(cue, lowered)), None)
         elif intent == "information.entertainment":
             route.domain = "entertainment"
             # What is being asked about a film, so a follow-up ("and the sequel?") has
@@ -637,6 +645,14 @@ class IntentRouter:
             route.focus = next((name for name, cue in _FILM_FOCUS if re.search(cue, lowered)), None)
             route.time = slots.time or "now"
 
+
+# What a book question asks for. Open Library answers the first three from one search.
+_BOOK_FOCUS = (
+    ("author", r"\bwho wrote|author of|written by\b"),
+    ("published", r"\bwhen (?:was|did)|what year|published|came? out\b"),
+    ("length", r"\bhow (?:long|many pages)|page count\b"),
+    ("about", r"\bwhat(?:'s| is) .* about|plot of|summary of\b"),
+)
 
 # What a film question asks for, most specific first.
 _FILM_FOCUS = (
@@ -733,6 +749,11 @@ def _query(route: Route, said: str, today: date) -> tuple[str, str]:
         query = " ".join(filter(None, [who or "", route.focus or "", normalize(said) if not who else "",
                                        route.time if route.time != "now" else "today"]))
         meaning = f"Markets: {who or 'what they asked about'} — {route.focus or 'latest move'}, {when or 'right now'}."
+    elif route.intent == "information.books":
+        # Open Library answers this one, so the query is only the fallback if that feed is down.
+        asked = normalize(said)
+        query = " ".join(filter(None, [asked, "book"]))
+        meaning = f"Books: {asked}."
     elif route.intent == "information.entertainment":
         # There is no lexicon of film titles, so the question's own words are the query. It
         # carries the year because a rating today is not the rating it had last year.
