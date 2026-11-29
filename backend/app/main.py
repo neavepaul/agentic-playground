@@ -22,6 +22,7 @@ from app.memory.recall import Embedder, MemoryStore
 from app.memory.store import PersistentMemory
 from app.people import COOKIE, SESSION_SECONDS, People, Profile, SignInError
 from app.persona import Persona
+from app.speech import KipVoice, VoiceSettings
 from app.phone_push import PhonePush, Subscription
 from app.scheduler import Scheduler
 from app.tasks.manager import TaskBusy, TaskManager
@@ -205,6 +206,9 @@ def create_app(client=None, settings: Settings | None = None, memory_store: Memo
         # The feed readers train now (half a second on the Pi), not on the first F1 or markets question.
         from app.capabilities.feeds import warm_readers
         app.state.readers_ready = asyncio.create_task(asyncio.to_thread(warm_readers))
+        # The voice model takes about a second and a half to open on a Pi. Doing it now, off
+        # the event loop, means the first thing Kip says is not the thing that waits for it.
+        app.state.voice_ready = asyncio.create_task(asyncio.to_thread(app.state.voice.load))
         saver = asyncio.create_task(keep_persona_saved(), name="persona-saver")
         ticker = asyncio.create_task(scheduler.run(), name="scheduler")
         yield
@@ -230,6 +234,10 @@ def create_app(client=None, settings: Settings | None = None, memory_store: Memo
     app.state.manager, app.state.bus, app.state.people, app.state.hub = manager, bus, people, hub
     app.state.scheduler = scheduler
     app.state.persona = persona
+    # Off under a scripted model, like the embedder: a test should never open a voice model.
+    app.state.voice = KipVoice(VoiceSettings(
+        enabled=config.speech_enabled and live, model=config.speech_model,
+        noise=config.speech_noise, max_characters=config.speech_max_characters))
     # Everyone signs in to a profile (a 4-digit PIN). Only Kip's own pages and host names get in: the
     # Host check (HTTP and WebSocket) stops another site pointing its own name at this machine, and
     # a page may act only when Kip served it (access.py).
@@ -494,6 +502,22 @@ def create_app(client=None, settings: Settings | None = None, memory_store: Memo
     @app.get("/api/persona")
     async def get_persona(profile: Profile = Depends(who)):
         return persona.public(profile.speaker, legacy=profile.owner) if persona else {"enabled": False}
+
+    class Spoken(BaseModel):
+        text: str = Field(max_length=2000)
+        mood: str = "content"
+
+    @app.post("/api/speech")
+    async def speak(body: Spoken, _: Profile = Depends(who)):
+        """One sentence as audio. The browser asks per sentence rather than per reply, so a
+        long answer starts playing while the rest is still being made, and interrupting Kip
+        only means dropping the request in flight."""
+        audio = await app.state.voice.say(body.text, body.mood)
+        if audio is None:
+            # Not an error: the browser has its own voice and will use it.
+            raise HTTPException(503, "No voice model is loaded.")
+        return Response(content=audio, media_type="audio/wav",
+                        headers={"Cache-Control": "no-store"})
 
     @app.get("/api/health")
     async def health():

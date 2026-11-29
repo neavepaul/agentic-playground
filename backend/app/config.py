@@ -129,6 +129,15 @@ class Settings(BaseSettings):
     embeddings_enabled: bool = True
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_cache_dir: Path = _BACKEND_DIR / "memory" / "models"
+    # Kip's voice. The model is a Piper .onnx downloaded once, like the embedding model, and
+    # is never committed. Without it the browser falls back to its own chord synthesizer, so
+    # a machine with no voice model is a quieter Kip rather than a broken one.
+    speech_enabled: bool = True
+    speech_model: Path = _BACKEND_DIR / "memory" / "models" / "en_US-kristin-medium.onnx"
+    # Zero keeps synthesis reproducible, which is what the regression baseline needs.
+    # About 0.25 is livelier at the cost of saying the same words differently each time.
+    speech_noise: float = 0.0
+    speech_max_characters: int = 600
     # Persistent personality layer (no extra model calls)
     persona_enabled: bool = True
     persona_name: str = Field(default="Kip", min_length=1, max_length=40)
