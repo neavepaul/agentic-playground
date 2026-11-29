@@ -27,8 +27,10 @@ function options(argv) {
 /** CMUdict text to a Map of lowercase word -> phoneme string, first pronunciation only. */
 function readDictionary(text) {
   const entries = new Map();
-  for (const line of text.split('\n')) {
-    if (!line || line.startsWith(';;;')) continue;
+  for (const raw of text.split('\n')) {
+    // A few entries carry a trailing "# place, danish" note that is not part of the sounds.
+    const line = raw.split('#')[0];
+    if (!line.trim() || line.startsWith(';;;')) continue;
     const [head, ...rest] = line.trim().split(/\s+/);
     if (!head || rest.length === 0) continue;
     if (head.includes('(')) continue;            // (2) and (3) are alternative readings

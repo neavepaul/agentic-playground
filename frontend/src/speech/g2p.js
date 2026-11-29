@@ -64,9 +64,11 @@ const RULES = {
   I: [
     [' ', 'IN', '', 'IH0 N'], [' ', 'I', ' ', 'AY1'], ['', 'IGH', '', 'AY1'],
     ['', 'ILD', '', 'AY1 L D'], ['', 'IGN', ' ', 'AY1 N'], ['', 'IGN', '^', 'AY1 N'],
-    ['', 'IQUE', '', 'IY1 K'], ['', 'IE', '', 'IY1'], ['', 'I', '^%', 'AY1'],
-    ['', 'IR', '', 'ER1'], ['', 'I', 'ON', 'AY1'], ['', 'I', '^+:#', 'IH1'],
-    ['', 'I', '^^', 'IH1'], ['', 'I', '', 'AY1'],
+    ['', 'IND', ' ', 'AY1 N D'], ['', 'IQUE', '', 'IY1 K'], ['', 'IE', '', 'IY1'],
+    // I is long when something follows the consonant after it (bike, silent) and short when
+    // nothing does (is, it, sit). Defaulting the other way made every closed syllable wrong.
+    ['', 'I', '^%', 'AY1'], ['', 'IR', '', 'ER1'], ['', 'I', 'ON', 'AY1'],
+    ['', 'I', '', 'IH1'],
   ],
   J: [['', 'J', '', 'JH']],
   K: [[' ', 'K', 'N', ''], ['', 'K', '', 'K']],

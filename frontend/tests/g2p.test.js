@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { phonemes, pronounce, transcribe } from '../src/speech/g2p.js';
 import { LEXICON } from '../src/speech/lexicon.js';
+import { GENERATED } from '../src/speech/lexicon-generated.js';
 
 const said = (word) => phonemes(word).join(' ');
 
@@ -31,10 +32,21 @@ test('every phoneme is ARPAbet, every lexicon entry included', () => {
   for (const word of ['strength', 'awkward', 'journeys', 'rhythm', 'twelfth', 'science']) {
     for (const phone of phonemes(word)) assert.match(phone, shape);
   }
-  for (const [word, spelling] of Object.entries(LEXICON)) {
+  for (const [word, spelling] of Object.entries({ ...GENERATED, ...LEXICON })) {
     assert.match(word, /^[a-z]+$/, `${word} should be plain lowercase`);
     for (const phone of spelling.split(' ')) assert.match(phone, shape, `${word}: ${phone}`);
   }
+});
+
+test('the generated lexicon is only what the rules get wrong', () => {
+  // Anything the rules already read correctly is dead weight, and anything corrected by hand
+  // belongs to lexicon.js alone, or regenerating would quietly undo the correction.
+  for (const word of Object.keys(GENERATED)) {
+    assert.ok(!LEXICON[word], `${word} is listed by hand and should not be generated too`);
+    assert.notEqual(pronounce(word).join(' '), GENERATED[word], `${word} needs no entry`);
+  }
+  assert.equal(said('is'), 'IH1 Z');
+  assert.equal(said('question'), 'K W EH1 S CH AH0 N');
 });
 
 test('the same word always reads the same way, and every word says something', () => {
